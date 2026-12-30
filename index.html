@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Peak Baggers</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#eef4ee;--fg:#1c2b24}
+html,body{margin:0;height:100%;overflow:hidden;font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+[hidden]{display:none!important}
+canvas.game{display:block;touch-action:none}
+.sheet{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);z-index:5}
+#map{flex:1;min-height:0}
+.panel{padding:10px 14px;max-height:48%;overflow:auto}
+button,input,textarea{font:inherit;padding:10px;border:2px solid var(--fg);border-radius:8px;background:#fff;color:var(--fg);box-sizing:border-box}
+input[type=range]{width:100%;border:0}
+#hud{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 8px);font-weight:700;text-shadow:0 0 4px #fff;pointer-events:none;white-space:pre-line}
+#acts{position:fixed;right:12px;bottom:calc(env(safe-area-inset-bottom) + 16px);display:flex;flex-direction:column;gap:8px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+</style></head><body>
+<div id="hud" hidden></div>
+<div id="acts" hidden><button id="sign">Summit log</button><button id="drink">Drink</button><button id="eat">Eat</button><button id="run">Sprint</button><button id="exit">Save and exit</button></div>
+<div id="plan" class="sheet"><div class="panel"><b>Peak Baggers</b><br><input id="q" placeholder="Search a place" style="width:65%"> <button id="go">Find</button></div><div id="map"></div><div class="panel" id="info"></div></div>
+<div id="log" class="sheet" hidden><div class="panel" style="max-height:100%"><h2 id="ln"></h2><div id="entries"></div><input id="who" placeholder="Your name" style="width:100%"><textarea id="note" placeholder="Note" style="width:100%"></textarea><button id="ink">Sign the log</button> <button id="close">Close</button></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),Z=13,CH=128;
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+// ---------- elevation, streamed tile by tile ----------
+const tiles=new Map();
+function tile(tx,ty){const k=tx+'/'+ty;let t=tiles.get(k);if(t)return t;t={d:null};tiles.set(k,t);
+t.p=new Promise(done=>{const im=new Image();im.crossOrigin='anonymous';im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');g.drawImage(im,0,0);const p=g.getImageData(0,0,256,256).data;t.d=new Float32Array(65536);for(let i=0;i<65536;i++)t.d[i]=p[i*4]*256+p[i*4+1]+p[i*4+2]/256-32768;done()};
+im.onerror=()=>{tiles.delete(k);done()};im.src=`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${Z}/${k}.png`});return t}
+const world=(lat,lon)=>{const n=2**Z*256,f=lat*Math.PI/180;return[(lon+180)/360*n,(1-Math.log(Math.tan(f)+1/Math.cos(f))/Math.PI)/2*n]};
+let O=null; // origin of the 3D world
+function setOrigin(lat,lon){const[x,y]=world(lat,lon);O={lat,lon,x,y,m:40075016*Math.cos(lat*Math.PI/180)/(2**Z*256)}}
+const local=(lat,lon)=>{const[x,y]=world(lat,lon);return[(x-O.x)*O.m,(y-O.y)*O.m]};
+const geo=(x,z)=>{const n=2**Z*256,u=O.x+x/O.m,v=O.y+z/O.m;return[Math.atan(Math.sinh(Math.PI*(1-2*v/n)))*180/Math.PI,u/n*360-180]};
+function elev(x,z){const u=O.x+x/O.m,v=O.y+z/O.m,tx=Math.floor(u/256),ty=Math.floor(v/256),d=tile(tx,ty).d;if(!d)return null;
+const a=Math.min(254.999,u-tx*256),b=Math.min(254.999,v-ty*256),i=a|0,j=b|0,k=j*256+i,s=a-i,t=b-j;return(d[k]*(1-s)+d[k+1]*s)*(1-t)+(d[k+256]*(1-s)+d[k+257]*s)*t}
+const hash=(a,b)=>{const v=Math.sin(a*127.1+b*311.7)*43758.5;return v-Math.floor(v)};
+function noise(x,z){const i=Math.floor(x),j=Math.floor(z);let u=x-i,v=z-j;u*=u*(3-2*u);v*=v*(3-2*v);return(hash(i,j)*(1-u)+hash(i+1,j)*u)*(1-v)+(hash(i,j+1)*(1-u)+hash(i+1,j+1)*u)*v}
+const H=(x,z)=>{const e=elev(x,z);return e===null?null:e+(noise(x/13,z/13)-.5)*3};
+// ---------- OpenStreetMap: roads, trails, summits ----------
+async function osm(q){const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:new URLSearchParams({data:'[out:json][timeout:25];'+q})});if(!r.ok)throw new Error(r.status);return(await r.json()).elements}
+const DRIVE=/^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|service|track)/;
+// ---------- planning map ----------
+let start=null,route=[],line=null,mark=[],busy=false;
+const map=L.map('map').setView([45,-110],4);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+const say=t=>$('info').textContent=t;
+say('Zoom in and tap a road to choose where you park.');
+$('go').onclick=async()=>{try{const r=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent($('q').value))).json();if(r[0])map.setView([+r[0].lat,+r[0].lon],13);else say('No place found.')}catch(e){say('Search failed. Check your connection.')}};
+map.on('click',async e=>{if(busy)return;const{lat,lng}=e.latlng;
+if(start){route.push([lat,lng]);return redraw()}
+if(map.getZoom()<13){map.setView(e.latlng,13);return}
+busy=true;say('Looking for a road…');
+try{const ways=await osm(`way[highway](around:250,${lat},${lng});out geom;`);let best=null,d=1e9;const c=Math.cos(lat*Math.PI/180);
+for(const w of ways){if(!DRIVE.test(w.tags.highway))continue;for(let i=1;i<w.geometry.length;i++){const a=w.geometry[i-1],b=w.geometry[i],ax=(a.lon-lng)*c,ay=a.lat-lat,dx=(b.lon-a.lon)*c,dy=b.lat-a.lat,t=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(dx*dx+dy*dy||1))),q=Math.hypot(ax+dx*t,ay+dy*t);if(q<d){d=q;best=[a.lat+dy*t,a.lon+(b.lon-a.lon)*t]}}}
+if(!best)say('No road within 250 m. Tap closer to one.');else{start=best;route=[];mark.push(L.circleMarker(best,{radius:8,color:'#c0392b'}).addTo(map));setOrigin(...best);redraw();
+osm(`node[natural=peak](around:12000,${best[0]},${best[1]});out;`).then(p=>p.forEach(n=>mark.push(L.circleMarker([n.lat,n.lon],{radius:5,color:'#1c2b24'}).bindTooltip(esc(n.tags.name||'Unnamed summit')).on('click',()=>{route.push([n.lat,n.lon]);redraw()}).addTo(map)))).catch(()=>{})}}
+catch(err){say('The road service didn’t answer. Wait a moment and tap again.')}busy=false});
+let est=0;
+async function redraw(){const run=++est,pts=[start,...route];if(line)line.remove();line=L.polyline(pts,{color:'#c0392b',dashArray:'6 6'}).addTo(map);
+let dist=0,gain=0,prev=null;
+for(let i=1;i<pts.length;i++){const a=local(...pts[i-1]),b=local(...pts[i]),len=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.min(200,Math.ceil(len/50));dist+=len;
+for(let k=0;k<=n;k++){const x=a[0]+(b[0]-a[0])*k/n,z=a[1]+(b[1]-a[1])*k/n;await tile(Math.floor((O.x+x/O.m)/256),Math.floor((O.y+z/O.m)/256)).p;const h=elev(x,z);if(h!==null&&prev!==null&&h>prev)gain+=h-prev;prev=h}}
+if(run!==est)return;const water=Math.ceil(Math.max(1,(dist*.025+gain*.1-80)/60)*2)/2,food=Math.ceil(Math.max(1,(dist*.012+gain*.08-60)/35));
+const w=$('w')?$('w').value:2,f=$('f')?$('f').value:2;
+$('info').innerHTML=`<b>${(dist/1000).toFixed(1)} km, ${Math.round(gain)} m of climb</b> one way. Suggested: ${water} L water, ${food} meals, plus more for the way back.<br>Tap the map or a summit to add route points.<br>Water <span id="wv"></span><input id="w" type="range" min="1" max="10" step=".5" value="${w}">Food <span id="fv"></span><input id="f" type="range" min="1" max="15" value="${f}"><button id="set">Set out</button> <button id="undo">Undo point</button> <button id="reset">New road</button>`;
+const show=()=>{$('wv').textContent=$('w').value+' L';$('fv').textContent=$('f').value+' meals'};$('w').oninput=$('f').oninput=show;show();
+$('set').onclick=()=>begin({lat:start[0],lon:start[1],x:0,z:0,route,water:+$('w').value,food:+$('f').value,hyd:100,en:100});
+$('undo').onclick=()=>{route.pop();redraw()};
+$('reset').onclick=()=>{start=null;route=[];est++;line.remove();mark.forEach(m=>m.remove());mark=[];say('Tap a road to choose where you park.')}}
+const saved=read('pbw_save',null);
+if(saved){const b=document.createElement('button');b.textContent='Resume last hike';b.onclick=()=>begin(saved);$('q').parentNode.append(b)}
+// ---------- the 3D world ----------
+let ren,cam,near,far,man,legs,p=null,yaw=0,pitch=.3,chunks,peaks,roads,fetched,farAt,sprint=false,fall=null,note='',phase=0;
+const bands=new THREE.DataTexture(new Uint8Array([140,200,255]),3,1,THREE.LuminanceFormat);bands.needsUpdate=true;
+const toon=o=>new THREE.MeshToonMaterial(Object.assign({gradientMap:bands},o));
+const ground=toon({vertexColors:true}),rockM=toon({color:0x9a958c}),leafM=toon({color:0x5c9e39}),rockG=new THREE.IcosahedronGeometry(1,0),treeG=new THREE.ConeGeometry(2,7,8).translate(0,3.5,0);
+function colour(x,z,h){const s=Math.hypot(H(x+4,z)-h,H(x,z+4)-h)/4||0,n=noise(x/90,z/90),snow=5000-Math.max(0,Math.abs(O.lat)-25)*90;
+return h<=0?0x3fb0d4:s>1.2?0x6e5c52:s>.85?0xa0907c:h+n*200>snow?0xf4f9ff:h+n*200>snow-800?(n>.5?0xc2b394:0xa0a58c):n>.55?0x5f9f3a:0x8cc63f}
+function terrain(x0,z0,w,n){const g=new THREE.PlaneGeometry(w,w,n,n).rotateX(-Math.PI/2).translate(x0+w/2,0,z0+w/2),q=g.attributes.position,c=[];let ok=true;
+for(let i=0;i<q.count;i++){const x=q.getX(i),z=q.getZ(i),h=H(x,z);if(h===null){ok=false;continue}q.setY(i,h);const k=new THREE.Color(colour(x,z,h)).offsetHSL(0,0,(noise(x/17,z/17)-.5)*.1);c.push(k.r,k.g,k.b)}
+if(!ok){g.dispose();return null}g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));g.computeVertexNormals();return new THREE.Mesh(g,ground)}
+function chunk(i,j){const m=terrain(i*CH,j*CH,CH,32);if(!m)return null;
+for(let k=0;k<50;k++){const x=(i+hash(i*7+k,j))*CH,z=(j+hash(j*13+k,i))*CH,h=H(x,z);if(h===null)continue;const c=colour(x,z,h);
+if(c===0x5f9f3a){const t=new THREE.Mesh(treeG,leafM);t.position.set(x,h,z);t.scale.setScalar(.7+hash(k,i)*.7);m.add(t)}else if(k<10&&c!==0x3fb0d4){const r=new THREE.Mesh(rockG,rockM);r.position.set(x,h,z);r.scale.setScalar(.3+hash(k,j)*1.2);m.add(r)}}return m}
+function stream(limit){const ci=Math.floor(p.x/CH),cj=Math.floor(p.z/CH);
+for(const[k,m]of chunks){const[i,j]=k.split(',');if(Math.abs(i-ci)>4||Math.abs(j-cj)>4){near.remove(m);m.geometry.dispose();chunks.delete(k)}}
+for(let r=0;r<=4;r++)for(let i=ci-r;i<=ci+r;i++)for(let j=cj-r;j<=cj+r;j++){const k=i+','+j;if(chunks.has(k))continue;const m=chunk(i,j);if(m){chunks.set(k,m);near.add(m);if(--limit<=0)return}}
+if(!farAt||Math.hypot(p.x-farAt[0],p.z-farAt[1])>1500){const m=terrain(p.x-5000,p.z-5000,10000,128);if(m){if(far.userData.m){far.remove(far.userData.m);far.userData.m.geometry.dispose()}far.add(far.userData.m=m);farAt=[p.x,p.z]}}}
+async function features(){const at=[p.x,p.z];fetched=at;const[lat,lon]=geo(...at);
+try{const els=await osm(`(node[natural=peak](around:8000,${lat},${lon});way[highway](around:2500,${lat},${lon}););out geom;`);
+for(const e of els){if(e.type==='node'){if(!peaks.has(e.id)){const[x,z]=local(e.lat,e.lon);peaks.set(e.id,{id:e.id,name:e.tags.name||'Unnamed summit',x,z,mesh:null})}}
+else if(!roads.has(e.id)){roads.set(e.id,{pts:e.geometry.map(g=>local(g.lat,g.lon)),drive:DRIVE.test(e.tags.highway),mesh:null})}}}
+catch(err){note='Roads and summits didn’t load, retrying';setTimeout(()=>{if(fetched===at)fetched=null},15000)}}
+function place(){for(const r of roads.values()){if(r.mesh||!r.pts.some(q=>Math.hypot(q[0]-p.x,q[1]-p.z)<600))continue;
+const v=[],w=r.drive?3:.8;let ok=true;
+for(let i=1;i<r.pts.length;i++){const[ax,az]=r.pts[i-1],[bx,bz]=r.pts[i],l=Math.hypot(bx-ax,bz-az)||1,ox=-(bz-az)/l*w,oz=(bx-ax)/l*w,n=Math.ceil(l/6);
+for(let k=0;k<n;k++){const e=[k/n,(k+1)/n].map(t=>[ax+(bx-ax)*t,az+(bz-az)*t]).flatMap(([x,z])=>[1,-1].map(s=>{const h=H(x+ox*s,z+oz*s);if(h===null)ok=false;return[x+ox*s,h+.5,z+oz*s]}));v.push(...e[0],...e[2],...e[1],...e[1],...e[2],...e[3])}}
+if(!ok)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();r.mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:r.drive?0x6d6a66:0xd8b577,side:THREE.DoubleSide}));near.add(r.mesh)}
+for(const s of peaks.values()){if(s.mesh||Math.hypot(s.x-p.x,s.z-p.z)>700)continue;
+let top=H(s.x,s.z);if(top===null)continue;let bx=s.x,bz=s.z;for(let a=-40;a<=40;a+=8)for(let b=-40;b<=40;b+=8){const h=H(s.x+a,s.z+b);if(h>top){top=h;bx=s.x+a;bz=s.z+b}}
+s.x=bx;s.z=bz;s.mesh=new THREE.Group();let y=0;[1.1,.9,.75,.6,.45,.32].forEach((r,i)=>{const m=new THREE.Mesh(rockG,rockM);m.scale.set(r,r*.55,r);m.position.y=y+=r*.6;m.rotation.y=i*2;s.mesh.add(m)});s.mesh.position.set(bx,top,bz);near.add(s.mesh)}}
+function begin(s){$('plan').hidden=true;$('hud').hidden=$('acts').hidden=false;setOrigin(s.lat,s.lon);p={...s,route:s.route.slice()};
+if(!ren){ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,1.5));ren.autoClear=false;ren.domElement.className='game';document.body.prepend(ren.domElement);cam=new THREE.PerspectiveCamera(65,1,1,30000);controls();requestAnimationFrame(loop)}
+ren.domElement.hidden=false;ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();
+near=new THREE.Scene();far=new THREE.Scene();far.background=new THREE.Color(0xbfe0ee);near.fog=new THREE.Fog(0xbfe0ee,250,560);far.fog=new THREE.Fog(0xbfe0ee,600,9000);
+for(const sc of[near,far]){sc.add(new THREE.HemisphereLight(0xcfe8ff,0x7f9150,.65));const l=new THREE.DirectionalLight(0xffe6a8,.7);l.position.set(1,.8,.4);sc.add(l)}
+man=new THREE.Group();const box=(w,h,d,c,x,y,z,to=man)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),toon({color:c}));m.position.set(x,y,z);to.add(m)};
+box(.8,1,.45,0xd8572f,0,1.5,0);box(.5,.5,.5,0xe0ac86,0,2.25,0);box(.7,.9,.45,0x2f5d8a,0,1.55,.45);
+legs=[-.2,.2].map(x=>{const g=new THREE.Group();g.position.set(x,1,0);box(.3,1,.32,0x33333d,0,-.5,0,g);man.add(g);return g});near.add(man);
+chunks=new Map();peaks=new Map();roads=new Map();fetched=farAt=null;fall=null;note='Loading terrain…';
+if(p.route[0]){const[x,z]=local(...p.route[0]);yaw=Math.atan2(p.x-x,p.z-z)}}
+let stick=null,look=null;
+function controls(){const c=ren.domElement;
+c.onpointerdown=e=>{const o={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0};c.setPointerCapture(e.pointerId);if(e.clientX<innerWidth/2&&!stick)stick=o;else look=o};
+c.onpointermove=e=>{if(stick&&e.pointerId===stick.id){stick.dx=(e.clientX-stick.x)/50;stick.dy=(e.clientY-stick.y)/50}else if(look&&e.pointerId===look.id){yaw-=(e.clientX-look.x)*.006;pitch=Math.max(-.9,Math.min(1.2,pitch+(e.clientY-look.y)*.004));look.x=e.clientX;look.y=e.clientY}};
+c.onpointerup=c.onpointercancel=e=>{if(stick&&e.pointerId===stick.id)stick=null;if(look&&e.pointerId===look.id)look=null}}
+$('run').onpointerdown=()=>sprint=true;$('run').onpointerup=$('run').onpointercancel=$('run').onpointerleave=()=>sprint=false;
+$('drink').onclick=()=>{if(p.water>=.5){p.water-=.5;p.hyd=Math.min(100,p.hyd+30)}};
+$('eat').onclick=()=>{if(p.food>=1){p.food--;p.en=Math.min(100,p.en+35)}};
+const keep=()=>{if(p)write('pbw_save',p)};addEventListener('pagehide',keep);
+function leave(msg,dead){if(dead)write('pbw_save',null);else keep();p=null;ren.domElement.hidden=true;$('hud').hidden=$('acts').hidden=true;$('plan').hidden=false;map.invalidateSize();say(msg)}
+$('exit').onclick=()=>leave('Hike saved. Reload the page to resume it.');
+let here=null;
+const entries=()=>{const l=read('pbw_logs',{})[here.id]||[];$('entries').innerHTML=l.map(e=>`<p><b>${esc(e.who)}</b>, ${esc(e.on)}<br>${esc(e.note)}</p>`).join('')||'<p>No signatures yet.</p>'};
+$('sign').onclick=()=>{$('ln').textContent=here.name+', '+Math.round(H(here.x,here.z))+' m';$('who').value=read('pbw_name','');$('note').value='';entries();$('log').hidden=false;stick=null;sprint=false};
+$('close').onclick=()=>$('log').hidden=true;
+$('ink').onclick=()=>{const who=$('who').value.trim();if(!who)return;const all=read('pbw_logs',{});(all[here.id]=all[here.id]||[]).push({who,note:$('note').value.trim(),on:new Date().toLocaleDateString()});write('pbw_logs',all);write('pbw_name',who);$('note').value='';entries()};
+let last=0,n=0,savedAt=0;
+function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;if(!p||!$('log').hidden)return;
+if(++n%4===0){stream(n<60?20:1);place()}
+if(!fetched||Math.hypot(p.x-fetched[0],p.z-fetched[1])>1500)features();
+const y=H(p.x,p.z);if(y===null){$('hud').textContent='Loading terrain…';return}
+if(note==='Loading terrain…')note='';
+const slope=(x,z)=>Math.hypot(H(x+3,z)-H(x-3,z),H(x,z+3)-H(x,z-3))/6;
+if(fall){const gx=H(p.x+3,p.z)-H(p.x-3,p.z),gz=H(p.x,p.z+3)-H(p.x,p.z-3),l=Math.hypot(gx,gz)||1;p.x-=gx/l*16*dt;p.z-=gz/l*16*dt;fall.t+=dt;
+if(fall.t>.4&&slope(p.x,p.z)<1||fall.t>8){const d=fall.from-H(p.x,p.z);fall=null;if(d>100)return leave(`You fell ${Math.round(d)} m and did not survive.`,true);p.en-=d*.4;note='You fell '+Math.round(d)+' m'}}
+else if(stick){const f=-stick.dy,s=stick.dx;let vx=-Math.sin(yaw)*f+Math.cos(yaw)*s,vz=-Math.cos(yaw)*f-Math.sin(yaw)*s;const m=Math.hypot(vx,vz);
+if(m>.1){const step=(sprint?5:3)*Math.min(1,m)*dt,nx=p.x+vx/m*step,nz=p.z+vz/m*step,h=H(nx,nz);
+if(h!==null&&(h<=y||slope(nx,nz)<=1.2)){p.x=nx;p.z=nz;man.rotation.y=Math.atan2(-vx,-vz);phase+=step*2.5;
+const load=(1+(p.water+p.food*.5)/30)*(sprint?2.5:1),up=Math.max(0,h-y);p.en-=(step*.012+up*.08)*load;p.hyd-=(step*.025+up*.1)*load;note='';if(slope(nx,nz)>1.2)fall={t:0,from:y}}else note='Too steep, find another way'}}
+p.en-=dt*.01;p.hyd-=dt*.02;
+if(p.en<=0||p.hyd<=0)return leave(p.hyd<=0?'You ran out of water and did not make it.':'You ran out of energy and did not make it.',true);
+const Y=H(p.x,p.z);man.position.set(p.x,Y,p.z);legs[0].rotation.x=Math.sin(phase)*.7;legs[1].rotation.x=-legs[0].rotation.x;
+const cx=p.x+Math.sin(yaw)*11*Math.cos(pitch),cz=p.z+Math.cos(yaw)*11*Math.cos(pitch),rise=H(p.x-Math.sin(yaw)*14,p.z-Math.cos(yaw)*14)-Y||0;
+cam.position.set(cx,Math.max((H(cx,cz)||Y)+2,Y+4+11*Math.sin(pitch)),cz);cam.lookAt(p.x,Y+3+Math.max(0,rise)*.55+Math.max(0,-pitch)*12,p.z);
+here=[...peaks.values()].find(s=>s.mesh&&Math.hypot(s.x-p.x,s.z-p.z)<8)||null;$('sign').hidden=!here;
+let next='';if(p.route.length){const[tx,tz]=local(...p.route[0]),d=Math.hypot(tx-p.x,tz-p.z);if(d<25)p.route.shift();else{const a=Math.atan2(-(tx-p.x),-(tz-p.z))-yaw,i=(Math.round(a/(Math.PI/4))%8+8)%8;next=`\nNext point ${['↑','↖','←','↙','↓','↘','→','↗'][i]} ${Math.round(d)} m`}}
+$('hud').textContent=`Energy ${Math.ceil(p.en)}   Hydration ${Math.ceil(p.hyd)}\nWater ${p.water} L   Food ${p.food}\nElevation ${Math.round(Y)} m${next}${here?'\n'+here.name:''}${note?'\n'+note:''}`;
+ren.clear();ren.render(far,cam);ren.clearDepth();ren.render(near,cam);
+if(now-savedAt>5000){savedAt=now;keep()}}
+</script></body></html>
