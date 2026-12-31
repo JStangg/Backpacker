@@ -188,7 +188,7 @@ r.vx*=friction;r.vz*=friction;const speed=Math.hypot(r.vx,r.vz);if(speed>28){r.v
 const nx=r.x+r.vx*dt,nz=r.z+r.vz*dt,h=H(nx,nz);r.age+=dt;
 if(h===null||r.age>18||(steep<.28&&speed<.5)){near.remove(r.mesh);rockfalls.splice(i,1);continue}
 r.x=nx;r.z=nz;r.distance+=speed*dt;r.mesh.position.set(nx,h+r.radius*.65,nz);r.mesh.rotation.x+=r.vz*dt/r.radius;r.mesh.rotation.z-=r.vx*dt/r.radius;
-if(Math.hypot(nx-p.x,nz-p.z)<r.radius+.8){const py=H(p.x,p.z);if(!fall&&py!==null){p.x+=r.vx/(speed||1)*.8;p.z+=r.vz/(speed||1)*.8;fall={t:0,drop:0,vx:r.vx*.6,vz:r.vz*.6};note='A rolling rock knocked you off balance'}near.remove(r.mesh);rockfalls.splice(i,1)}
+if(Math.hypot(nx-p.x,nz-p.z)<r.radius+.8){const py=H(p.x,p.z);if(!fall&&py!==null){p.x+=r.vx/(speed||1)*.8;p.z+=r.vz/(speed||1)*.8;fall={t:0,drop:0,travel:0,limit:10+Math.random()*10,kind:'impact',vx:r.vx*.6,vz:r.vz*.6};note='A rolling rock knocked you off balance'}near.remove(r.mesh);rockfalls.splice(i,1)}
 }}
 // ---------- critters ----------
 let critters=[];
@@ -300,20 +300,20 @@ if(note==='Loading terrain…')note='';
 const slope=(x,z)=>Math.hypot(H(x+3,z)-H(x-3,z),H(x,z+3)-H(x,z-3))/6;
 if(fall){const gx=(H(p.x+3,p.z)-H(p.x-3,p.z))/6,gz=(H(p.x,p.z+3)-H(p.x,p.z-3))/6,steep=Math.hypot(gx,gz),groundY=y;
 fall.vx-=gx*9.81/(1+steep*steep)*dt;fall.vz-=gz*9.81/(1+steep*steep)*dt;
-let speed=Math.hypot(fall.vx,fall.vz);if(speed>.001){const resistance=(steep<.22?3.5:steep<.6?1.8:.7)+.025*speed*speed,factor=Math.max(0,speed-resistance*dt)/speed;fall.vx*=factor;fall.vz*=factor}
+let speed=Math.hypot(fall.vx,fall.vz);if(speed>.001){const resistance=(steep>1?.7:steep<.22?3.5:6)+.025*speed*speed,factor=Math.max(0,speed-resistance*dt)/speed;fall.vx*=factor;fall.vz*=factor}
 speed=Math.hypot(fall.vx,fall.vz);if(speed>18){fall.vx*=18/speed;fall.vz*=18/speed}
 const px=p.x,pz=p.z,[nx,nz]=slideMove(fall.vx*dt,fall.vz*dt),moved=Math.hypot(nx-px,nz-pz);p.x=nx;p.z=nz;
 if(dt>0&&moved<speed*dt*.8){fall.vx=(nx-px)/dt;fall.vz=(nz-pz)/dt}
-const nextY=H(p.x,p.z);if(nextY!==null)fall.drop+=Math.max(0,groundY-nextY);phase+=moved*2.5;fall.t+=dt;
-if(fall.drop>100)return leave(`You fell ${Math.round(fall.drop)} m and did not survive.`,true);
-speed=Math.hypot(fall.vx,fall.vz);if(fall.t>.4&&slope(p.x,p.z)<.22&&speed<.6){const drop=fall.drop;fall=null;note=drop>.5?'You slid '+Math.round(drop)+' m and came to a stop':'You regained your footing'}}
+const nextY=H(p.x,p.z);if(nextY!==null)fall.drop+=Math.max(0,groundY-nextY);fall.travel+=moved;phase+=moved*2.5;fall.t+=dt;
+speed=Math.hypot(fall.vx,fall.vz);const nowSteep=slope(p.x,p.z),impactEnded=fall.kind==='impact'&&nowSteep<=1&&fall.travel>=fall.limit;
+if(fall.t>.4&&nowSteep<=1&&(impactEnded||speed<.6)){const drop=fall.drop;fall=null;note=drop>.5?'You slid '+Math.round(drop)+' m and came to a stop':'You regained your footing'}}
 else if(stick||keys.size){const key=(a,b)=>keys.has(a)||keys.has(b)?1:0,fast=sprint||!!key('ShiftLeft','ShiftRight');
 const f=stick?-stick.dy:key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),s=stick?stick.dx:key('KeyD','ArrowRight')-key('KeyA','ArrowLeft');let vx=-Math.sin(yaw)*f+Math.cos(yaw)*s,vz=-Math.cos(yaw)*f-Math.sin(yaw)*s;const m=Math.hypot(vx,vz);
 if(m>.1){const step=(fast?5:3)*Math.min(1,m)*(testSpeed?10:1)*dt,[nx,nz]=slideMove(vx/m*step,vz/m*step),h=H(nx,nz),moved=Math.hypot(nx-p.x,nz-p.z);if(h!==null&&(h<=y||slope(nx,nz)<=1))pushBigRocks(vx/m*step,vz/m*step,dt,p.x,p.z);
 if(moved>.001&&h!==null&&(h<=y||slope(nx,nz)<=1)){p.x=nx;p.z=nz;phase+=moved*2.5;note='';
 if(scree(nx,nz,h)){screeStepDistance+=moved;let checks=0;while(screeStepDistance>=.5&&checks++<4){screeStepDistance-=.5;const risk=sprint ? .7 : .4;if(Math.random()<risk&&startRockfall(nx,nz,h))break}}else screeStepDistance=0
 }else note='Blocked, find a way around'}}
-if(!fall&&slope(p.x,p.z)>1)fall={t:0,drop:0,vx:0,vz:0};
+if(!fall&&slope(p.x,p.z)>1)fall={t:0,drop:0,travel:0,kind:'slope',vx:0,vz:0};
 updatePushableRocks(dt);updateRockfalls(dt);
 const Y=H(p.x,p.z),onScree=scree(p.x,p.z,Y);animate(dt,now/1000);patch();
 fallCam+=((fall?1:0)-fallCam)*Math.min(1,dt*5);man.visible=fallCam>.01;const fallSpeed=fall?Math.hypot(fall.vx,fall.vz):0,followYaw=fall&&fallSpeed>.5?Math.atan2(-fall.vx,-fall.vz):yaw;
