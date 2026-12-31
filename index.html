@@ -119,8 +119,8 @@ shrubG=merge([[leaf(.75,0,0),0x4c7a2c,.7],[leaf(.7,.35,.2),0x5d8c32,1.3],[leaf(.
 dirtG=new THREE.CircleGeometry(.95,8).rotateX(-Math.PI/2),dirtM=toon({color:0xa88a5c}),farShrubM=toon({vertexColors:true});
 // distant shrubs give way to the dense patch around the player
 farShrubM.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nif(distance(instanceMatrix[3].xz,cameraPosition.xz)<14.)transformed*=0.;')};
-const GAP=1.1;let thick,dirt,patchAt=null;
-function shrubAt(a,b,o){const x=(a+hash(a,b)*.7)*GAP,z=(b+hash(b,a+7)*.7)*GAP,h=H(x,z);if(h===null||!brush(x,z,h))return null;
+const GAP=1.7;let thick,dirt,patchAt=null;
+function shrubAt(a,b,o){const x=(a+hash(a,b)*.35)*GAP,z=(b+hash(b,a+7)*.35)*GAP,h=H(x,z);if(h===null||!brush(x,z,h))return null;
 o.position.set(x,h-.15,z);o.rotation.set(0,a*3+b,0);o.scale.setScalar(.65+hash(a+3,b)*.45);return trail(x,z)}
 function patch(){if(patchAt&&Math.hypot(p.x-patchAt[0],p.z-patchAt[1])<.4)return;patchAt=[p.x,p.z];
 const o=new THREE.Object3D(),segs=[];for(const r of roads.values())for(let k=1;k<r.pts.length;k++){const q=[...r.pts[k-1],...r.pts[k]];if(segDist(p.x,p.z,...q)<22)segs.push([q,r.drive?6:2])}
