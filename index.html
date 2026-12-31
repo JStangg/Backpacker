@@ -167,9 +167,10 @@ x+=rx*lo;z+=rz*lo;rx*=1-lo;rz*=1-lo;
 for(const h of hits){const ox=h.bx-h.ax,oz=h.bz-h.az,t=Math.max(0,Math.min(1,((x-h.ax)*ox+(z-h.az)*oz)/(ox*ox+oz*oz||1)));let nx=x-h.ax-ox*t,nz=z-h.az-oz*t,n=Math.hypot(nx,nz);if(n<1e-6){nx=-rz;nz=rx;n=Math.hypot(nx,nz)||1}nx/=n;nz/=n;const into=rx*nx+rz*nz;if(into<0){rx-=into*nx;rz-=into*nz}}
 }}
 return[x,z]}
-function startRockfall(x,z){const gx=(H(x+3,z)-H(x-3,z))/6,gz=(H(x,z+3)-H(x,z-3))/6,l=Math.hypot(gx,gz);if(l<.38)return;
-let count=0;for(let i=0,n=Math.min(5+Math.floor(Math.random()*4),48-rockfalls.length);i<n;i++){const radius=.11+Math.random()*.21,along=3+Math.random()*9,side=(Math.random()-.5)*8,ux=gx/l,uz=gz/l,rx=x+ux*along-uz*side,rz=z+uz*along+ux*side,h=H(rx,rz);if(h===null||!scree(rx,rz,h))continue;
-const mesh=new THREE.Mesh(rockG,screeRockM);mesh.scale.set(radius,radius*(.65+Math.random()*.35),radius*(.7+Math.random()*.3));mesh.position.set(rx,h+radius*.65,rz);near.add(mesh);rockfalls.push({mesh,x:rx,z:rz,vx:-ux*(.5+Math.random()),vz:-uz*(.5+Math.random()),radius,distance:0,age:0});count++}
+function startRockfall(x,z,foot){const gx=(H(x+3,z)-H(x-3,z))/6,gz=(H(x,z+3)-H(x,z-3))/6,l=Math.hypot(gx,gz);if(l<.38)return;
+const ux=gx/l,uz=gz/l,spots=[];for(let along=1;along<=10;along+=1)for(let side=-2;side<=2;side+=2){const rx=x-ux*along-uz*side,rz=z-uz*along+ux*side,h=H(rx,rz);if(h!==null&&h<foot-.2&&h>foot-4&&scree(rx,rz,h))spots.push([rx,rz,h])}
+if(!spots.length)return;let count=0;for(let i=0,n=Math.min(5+Math.floor(Math.random()*4),48-rockfalls.length);i<n;i++){const[rX,rZ,h]=spots[Math.floor(Math.random()*spots.length)],radius=.11+Math.random()*.21,rx=rX+(Math.random()-.5)*.8,rz=rZ+(Math.random()-.5)*.8,rh=H(rx,rz);if(rh===null||rh>=foot-.1||rh<foot-4.5||!scree(rx,rz,rh))continue;
+const mesh=new THREE.Mesh(rockG,screeRockM);mesh.scale.set(radius,radius*(.65+Math.random()*.35),radius*(.7+Math.random()*.3));mesh.position.set(rx,rh+radius*.65,rz);near.add(mesh);rockfalls.push({mesh,x:rx,z:rz,vx:-ux*(.5+Math.random()),vz:-uz*(.5+Math.random()),radius,distance:0,age:0});count++}
 if(count)note='Loose scree is rolling downhill!';return count>0}
 function pushBigRocks(dx,dz,dt,px,pz){const distance=Math.hypot(dx,dz);if(distance<1e-5)return;const ux=dx/distance,uz=dz/distance;
 for(const m of chunks.values())for(const r of m.userData.pushables||[]){const tx=r.x-px,tz=r.z-pz,d=Math.hypot(tx,tz)||1,alignment=ux*tx/d+uz*tz/d;if(alignment<.2||d>r.radius+1.25||Math.hypot(px+dx-r.x,pz+dz-r.z)>r.radius+1.05)continue;
@@ -300,7 +301,7 @@ else if(stick||keys.size){const key=(a,b)=>keys.has(a)||keys.has(b)?1:0,fast=spr
 const f=stick?-stick.dy:key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),s=stick?stick.dx:key('KeyD','ArrowRight')-key('KeyA','ArrowLeft');let vx=-Math.sin(yaw)*f+Math.cos(yaw)*s,vz=-Math.cos(yaw)*f-Math.sin(yaw)*s;const m=Math.hypot(vx,vz);
 if(m>.1){const step=(fast?5:3)*Math.min(1,m)*(testSpeed?10:1)*dt,[nx,nz]=slideMove(vx/m*step,vz/m*step),h=H(nx,nz),moved=Math.hypot(nx-p.x,nz-p.z);if(h!==null&&(h<=y||slope(nx,nz)<=1))pushBigRocks(vx/m*step,vz/m*step,dt,p.x,p.z);
 if(moved>.001&&h!==null&&(h<=y||slope(nx,nz)<=1)){p.x=nx;p.z=nz;phase+=moved*2.5;note='';
-if(scree(nx,nz,h)){screeStepDistance+=moved;let checks=0;while(screeStepDistance>=.5&&checks++<4){screeStepDistance-=.5;if(Math.random()<.82&&startRockfall(nx,nz))break}}else screeStepDistance=0
+if(scree(nx,nz,h)){screeStepDistance+=moved;let checks=0;while(screeStepDistance>=.5&&checks++<4){screeStepDistance-=.5;const risk=1-Math.pow(.18,Math.max(1,step/(dt||1)/3));if(Math.random()<risk&&startRockfall(nx,nz,h))break}}else screeStepDistance=0
 }else note='Blocked, find a way around'}}
 if(!fall&&slope(p.x,p.z)>1)fall={t:0,from:y,distance:0};
 updatePushableRocks(dt);updateRockfalls(dt);
