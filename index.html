@@ -136,8 +136,17 @@ function stream(limit){const ci=Math.floor(p.x/CH),cj=Math.floor(p.z/CH);
 for(const[k,m]of chunks){const[i,j]=k.split(',');if(Math.abs(i-ci)>RAD||Math.abs(j-cj)>RAD){drop(m);chunks.delete(k)}else m.userData.trees.forEach(t=>t.visible=Math.abs(i-ci)<=TREES&&Math.abs(j-cj)<=TREES)}
 if(!farAt||Math.hypot(p.x-farAt[0],p.z-farAt[1])>1500){const m=terrain(p.x-5000,p.z-5000,10000,128);if(m){if(far.userData.m){far.remove(far.userData.m);far.userData.m.geometry.dispose()}far.add(far.userData.m=m);farAt=[p.x,p.z]}}
 for(let r=0;r<=RAD;r++)for(let i=ci-r;i<=ci+r;i++)for(let j=cj-r;j<=cj+r;j++){const k=i+','+j;if(chunks.has(k))continue;const m=chunk(i,j);if(m){chunks.set(k,m);near.add(m);if(--limit<=0)return}}}
-function blocked(x,z){for(let a=-1;a<2;a++)for(let b=-1;b<2;b++){const m=chunks.get((Math.floor(p.x/CH)+a)+','+(Math.floor(p.z/CH)+b));if(!m)continue;
-for(const[ox,oz,hx,hz,r]of m.userData.obs){const q=[ox-hx,oz-hz,ox+hx,oz+hz],d=segDist(x,z,...q);if(d<r+.3&&d<segDist(p.x,p.z,...q))return true}}return false}
+function obstaclesAt(x,z){const hits=[];for(let a=-1;a<2;a++)for(let b=-1;b<2;b++){const m=chunks.get((Math.floor(p.x/CH)+a)+','+(Math.floor(p.z/CH)+b));if(!m)continue;
+for(const[ox,oz,hx,hz,r]of m.userData.obs){const ax=ox-hx,az=oz-hz,bx=ox+hx,bz=oz+hz,dx=bx-ax,dz=bz-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1))),qx=ax+dx*t,qz=az+dz*t;if(Math.hypot(x-qx,z-qz)<r+.3)hits.push({ax,az,bx,bz,r})}}return hits}
+function obstacleDistance(x,z,h){const dx=h.bx-h.ax,dz=h.bz-h.az,t=Math.max(0,Math.min(1,((x-h.ax)*dx+(z-h.az)*dz)/(dx*dx+dz*dz||1)));return Math.hypot(x-h.ax-dx*t,z-h.az-dz*t)}
+function slideMove(dx,dz){let x=p.x,z=p.z;const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.4));dx/=steps;dz/=steps;
+for(let s=0;s<steps;s++){let rx=dx,rz=dz;
+for(let i=0;i<3&&Math.hypot(rx,rz)>.001;i++){const hits=obstaclesAt(x+rx,z+rz).filter(h=>obstacleDistance(x+rx,z+rz,h)<obstacleDistance(x,z,h));if(!hits.length){x+=rx;z+=rz;break}
+let lo=0,hi=1;for(let j=0;j<12;j++){const t=(lo+hi)/2,tx=x+rx*t,tz=z+rz*t,blocked=obstaclesAt(tx,tz).some(h=>obstacleDistance(tx,tz,h)<obstacleDistance(x,z,h));if(blocked)hi=t;else lo=t}
+x+=rx*lo;z+=rz*lo;rx*=1-lo;rz*=1-lo;
+for(const h of hits){const ox=h.bx-h.ax,oz=h.bz-h.az,t=Math.max(0,Math.min(1,((x-h.ax)*ox+(z-h.az)*oz)/(ox*ox+oz*oz||1)));let nx=x-h.ax-ox*t,nz=z-h.az-oz*t,n=Math.hypot(nx,nz);if(n<1e-6){nx=-rz;nz=rx;n=Math.hypot(nx,nz)||1}nx/=n;nz/=n;const into=rx*nx+rz*nz;if(into<0){rx-=into*nx;rz-=into*nz}}
+}}
+return[x,z]}
 // ---------- critters ----------
 let critters=[];
 const KINDS={deer:{n:4,s:1,v:1,flee:25,run:9,c:0x9a6b43},rabbit:{n:8,s:.3,v:.8,flee:9,run:7,c:0xb8a58a},squirrel:{n:10,s:.2,v:1.2,flee:7,run:6,c:0x8a4f2a},bird:{n:12,s:.2,v:6,flee:0,run:0,c:0x2c3550}};
@@ -234,8 +243,8 @@ if(fall){const gx=H(p.x+3,p.z)-H(p.x-3,p.z),gz=H(p.x,p.z+3)-H(p.x,p.z-3),l=Math.
 if(fall.t>.4&&slope(p.x,p.z)<1||fall.t>8){const d=fall.from-H(p.x,p.z);fall=null;if(d>100)return leave(`You fell ${Math.round(d)} m and did not survive.`,true);note='You fell '+Math.round(d)+' m'}}
 else if(stick||keys.size){const key=(a,b)=>keys.has(a)||keys.has(b)?1:0,fast=sprint||!!key('ShiftLeft','ShiftRight');
 const f=stick?-stick.dy:key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),s=stick?stick.dx:key('KeyD','ArrowRight')-key('KeyA','ArrowLeft');let vx=-Math.sin(yaw)*f+Math.cos(yaw)*s,vz=-Math.cos(yaw)*f-Math.sin(yaw)*s;const m=Math.hypot(vx,vz);
-if(m>.1){const step=(fast?5:3)*Math.min(1,m)*(testSpeed?10:1)*dt,nx=p.x+vx/m*step,nz=p.z+vz/m*step,h=H(nx,nz);
-if(h!==null&&(h<=y||slope(nx,nz)<=1.2)&&!blocked(nx,nz)){p.x=nx;p.z=nz;phase+=step*2.5;note='';if(slope(nx,nz)>1.2)fall={t:0,from:y}}else note='Blocked, find a way around'}}
+if(m>.1){const step=(fast?5:3)*Math.min(1,m)*(testSpeed?10:1)*dt,[nx,nz]=slideMove(vx/m*step,vz/m*step),h=H(nx,nz),moved=Math.hypot(nx-p.x,nz-p.z);
+if(moved>.001&&h!==null&&(h<=y||slope(nx,nz)<=1.2)){p.x=nx;p.z=nz;phase+=moved*2.5;note='';if(slope(nx,nz)>1.2)fall={t:0,from:y}}else note='Blocked, find a way around'}}
 const Y=H(p.x,p.z);animate(dt,now/1000);patch();
 cam.position.set(p.x,Y+1.75+Math.sin(phase*1.5)*.05,p.z);cam.rotation.set(-pitch,yaw,0,'YXZ');
 here=[...peaks.values()].find(s=>s.mesh&&Math.hypot(s.x-p.x,s.z-p.z)<8)||null;$('sign').hidden=!here;
