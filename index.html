@@ -89,7 +89,7 @@ const saved=read('pbw_save',null);
 if(saved){const b=document.createElement('button');b.textContent='Resume last hike';b.onclick=()=>begin(saved);$('q').parentNode.append(b)}
 // ---------- the 3D world ----------
 let ren,cam,near,far,man,legs,p=null,yaw=0,pitch=0,chunks,peaks,roads,waters,fetched,farAt,sprint=false,testSpeed=false,fall=null,note='',phase=0;
-let rockfalls=[],rockfallCooldown=0;
+let rockfalls=[],screeStepDistance=0;
 const bands=new THREE.DataTexture(new Uint8Array([140,200,255]),3,1,THREE.LuminanceFormat);bands.needsUpdate=true;
 const toon=o=>new THREE.MeshToonMaterial(Object.assign({gradientMap:bands,fog:false},o));
 const ground=toon({vertexColors:true,fog:true}),rockM=toon({color:0x9a958c}),leafM=toon({color:0x5c9e39}),rockG=new THREE.IcosahedronGeometry(1,0),treeG=new THREE.ConeGeometry(2,7,8).translate(0,3.5,0);
@@ -138,19 +138,20 @@ function chunk(i,j){const m=terrain(i*CH,j*CH,CH,32);if(!m)return null;
 const segs=[];for(const r of roads.values())for(let k=1;k<r.pts.length;k++){const[ax,az]=r.pts[k-1],[bx,bz]=r.pts[k];if(Math.max(ax,bx)>i*CH-9&&Math.min(ax,bx)<(i+1)*CH+9&&Math.max(az,bz)>j*CH-9&&Math.min(az,bz)<(j+1)*CH+9)segs.push([ax,az,bx,bz,r.drive?6:2])}
 const clear=(x,z,pad)=>!segs.some(q=>segDist(x,z,...q)<q[4]+pad);
 const o=new THREE.Object3D(),make=(g,mat,max)=>{const im=new THREE.InstancedMesh(g,mat,max);im.count=0;im.frustumCulled=false;m.add(im);return im},put=im=>{o.updateMatrix();im.setMatrixAt(im.count++,o.matrix)};
-const pines=make(pineG,treeM,324),leaves=make(leafG,treeM,324),logs=make(logG,logM,30),rocks=make(rockG,rockM,800),obs=m.userData.obs=[];
+const pines=make(pineG,treeM,324),leaves=make(leafG,treeM,324),logs=make(logG,logM,30),rocks=make(rockG,rockM,800),obs=m.userData.obs=[],pushables=m.userData.pushables=[];
 for(let k=0;k<324;k++){const x=(i+((k%18)+hash(i*31+k,j))/18)*CH,z=(j+(Math.floor(k/18)+hash(j*29+k,i))/18)*CH,h=H(x,z),d=density(x,z,h);
 if(hash(k+i*3,j*7)>d*(.35+noise(x/35,z/35))||!clear(x,z,2))continue;const sc=.75+hash(k,i+j)*.6;o.position.set(x,h-.3,z);o.rotation.set(0,k,0);o.scale.setScalar(sc);
 put(noise(x/130+9,z/130)>.52?leaves:pines);obs.push([x,z,0,0,.55*sc])}
 for(let k=0;k<30;k++){const x=(i+hash(i*11+k,j+3))*CH,z=(j+hash(j*17+k,i+5))*CH,h=H(x,z);if(density(x,z,h)<hash(k,i*j)+.05||!clear(x,z,4))continue;
 const a=hash(k,j)*6.3,hx=Math.cos(a)*3.5,hz=-Math.sin(a)*3.5;o.position.set(x,h+.35,z);o.scale.setScalar(1);o.rotation.set(0,a,Math.atan2(H(x+hx,z+hz)-H(x-hx,z-hz),7),'YZX');put(logs);obs.push([x,z,hx,hz,.7])}
-for(let k=0;k<70;k++){const x=(i+hash(i*5+k,j*9))*CH,z=(j+hash(j*3+k,i*13))*CH,h=H(x,z);if(h<=0||brush(x,z,h)||!clear(x,z,2))continue;const r=.15+hash(k,i-j)**4*2.2;o.position.set(x,h+r*.2,z);o.rotation.set(k,k*2,0);o.scale.set(r,r*.7,r);put(rocks);if(r>.8)obs.push([x,z,0,0,r*.85])}
+for(let k=0;k<70;k++){const x=(i+hash(i*5+k,j*9))*CH,z=(j+hash(j*3+k,i*13))*CH,h=H(x,z);if(h<=0||brush(x,z,h)||!clear(x,z,2))continue;const r=.15+hash(k,i-j)**4*2.2;o.position.set(x,h+r*.2,z);o.rotation.set(k,k*2,0);o.scale.set(r,r*.7,r);
+if(r>1.2){const mesh=new THREE.Mesh(rockG,rockM);mesh.position.copy(o.position);mesh.rotation.copy(o.rotation);mesh.scale.copy(o.scale);mesh.userData.dynamicRock=true;m.add(mesh);const hit=[x,z,0,0,r*.85];pushables.push({mesh,x,z,radius:r*.85,vx:0,vz:0,push:0,contact:false,hit});obs.push(hit)}else put(rocks)}
 for(let k=0;k<700;k++){const x=(i+hash(i*19+k,j*23))*CH,z=(j+hash(j*13+k,i*29))*CH,h=H(x,z);if(h===null||!scree(x,z,h)||!clear(x,z,1))continue;
 const r=.1+hash(k+i,j-i)*.23;o.position.set(x,h+r*.65,z);o.rotation.set(hash(k,j)*6,hash(j,k)*6,hash(i,k)*.8);o.scale.set(r,r*(.65+hash(i,k)*.35),r*(.7+hash(j,k)*.3));put(rocks);obs.push([x,z,0,0,r*.8])}
 const shrubs=make(shrubG,farShrubM,576);
 for(let a=Math.ceil(i*CH/GAP);a<(i+1)*CH/GAP;a+=5)for(let b=Math.ceil(j*CH/GAP);b<(j+1)*CH/GAP;b+=5){const t=shrubAt(a,b,o);if(t>.045&&shrubs.count<576&&clear(o.position.x,o.position.z,1)){o.scale.multiplyScalar(1.4);put(shrubs)}}
 m.userData.trees=[pines,leaves,logs,shrubs];return m}
-const drop=m=>{near.remove(m);m.geometry.dispose();m.children.forEach(c=>c.dispose&&c.dispose())};
+const drop=m=>{near.remove(m);m.geometry.dispose();m.children.forEach(c=>{if(c.userData.dynamicRock)c.geometry.dispose();else c.dispose&&c.dispose()})};
 function stream(limit){const ci=Math.floor(p.x/CH),cj=Math.floor(p.z/CH);
 for(const[k,m]of chunks){const[i,j]=k.split(',');if(Math.abs(i-ci)>RAD||Math.abs(j-cj)>RAD){drop(m);chunks.delete(k)}else m.userData.trees.forEach(t=>t.visible=Math.abs(i-ci)<=TREES&&Math.abs(j-cj)<=TREES)}
 if(!farAt||Math.hypot(p.x-farAt[0],p.z-farAt[1])>1500){const m=terrain(p.x-15000,p.z-15000,30000,384);if(m){if(far.userData.m){far.remove(far.userData.m);far.userData.m.geometry.dispose()}far.add(far.userData.m=m);farAt=[p.x,p.z]}}
@@ -167,10 +168,19 @@ for(const h of hits){const ox=h.bx-h.ax,oz=h.bz-h.az,t=Math.max(0,Math.min(1,((x
 }}
 return[x,z]}
 function startRockfall(x,z){const gx=(H(x+3,z)-H(x-3,z))/6,gz=(H(x,z+3)-H(x,z-3))/6,l=Math.hypot(gx,gz);if(l<.38)return;
-let count=0;for(let i=0,n=5+Math.floor(Math.random()*4);i<n;i++){const radius=.11+Math.random()*.21,along=3+Math.random()*9,side=(Math.random()-.5)*8,ux=gx/l,uz=gz/l,rx=x+ux*along-uz*side,rz=z+uz*along+ux*side,h=H(rx,rz);if(h===null||!scree(rx,rz,h))continue;
+let count=0;for(let i=0,n=Math.min(5+Math.floor(Math.random()*4),48-rockfalls.length);i<n;i++){const radius=.11+Math.random()*.21,along=3+Math.random()*9,side=(Math.random()-.5)*8,ux=gx/l,uz=gz/l,rx=x+ux*along-uz*side,rz=z+uz*along+ux*side,h=H(rx,rz);if(h===null||!scree(rx,rz,h))continue;
 const mesh=new THREE.Mesh(rockG,screeRockM);mesh.scale.set(radius,radius*(.65+Math.random()*.35),radius*(.7+Math.random()*.3));mesh.position.set(rx,h+radius*.65,rz);near.add(mesh);rockfalls.push({mesh,x:rx,z:rz,vx:-ux*(.5+Math.random()),vz:-uz*(.5+Math.random()),radius,distance:0,age:0});count++}
 if(count)note='Loose scree is rolling downhill!';return count>0}
-function updateRockfalls(dt){rockfallCooldown=Math.max(0,rockfallCooldown-dt);
+function pushBigRocks(dx,dz,dt,px,pz){const distance=Math.hypot(dx,dz);if(distance<1e-5)return;const ux=dx/distance,uz=dz/distance;
+for(const m of chunks.values())for(const r of m.userData.pushables||[]){const tx=r.x-px,tz=r.z-pz,d=Math.hypot(tx,tz)||1,alignment=ux*tx/d+uz*tz/d;if(alignment<.2||d>r.radius+1.25||Math.hypot(px+dx-r.x,pz+dz-r.z)>r.radius+1.05)continue;
+r.contact=true;r.push+=dt*alignment;const required=.55+r.radius*.45;if(r.push>=required){const force=2.2*alignment/(r.radius*r.radius);r.vx+=ux*force*dt;r.vz+=uz*force*dt;if(r.push<required+dt*alignment)note='You are forcing a boulder loose'}}
+}
+function updatePushableRocks(dt){for(const m of chunks.values())for(const r of m.userData.pushables||[]){if(!r.contact)r.push=Math.max(0,r.push-dt*.8);r.contact=false;
+const xp=H(r.x+3,r.z),xm=H(r.x-3,r.z),zp=H(r.x,r.z+3),zm=H(r.x,r.z-3);if(xp===null||xm===null||zp===null||zm===null)continue;const gx=(xp-xm)/6,gz=(zp-zm)/6,s=Math.hypot(gx,gz),friction=Math.exp(-.65*dt);
+if(s>.2){const a=9.8*(s-.2)/Math.sqrt(1+s*s);r.vx-=gx/s*a*dt;r.vz-=gz/s*a*dt}
+r.vx*=friction;r.vz*=friction;const speed=Math.hypot(r.vx,r.vz);if(speed>14){r.vx*=14/speed;r.vz*=14/speed}
+if(speed>.02){const x=r.x+r.vx*dt,z=r.z+r.vz*dt,h=H(x,z);if(h!==null){r.x=x;r.z=z;r.hit[0]=x;r.hit[1]=z;r.mesh.position.set(x,h+r.radius*.2,z);r.mesh.rotation.x+=r.vz*dt/Math.max(.5,r.radius);r.mesh.rotation.z-=r.vx*dt/Math.max(.5,r.radius)}}}}
+function updateRockfalls(dt){
 for(let i=rockfalls.length-1;i>=0;i--){const r=rockfalls[i],xp=H(r.x+3,r.z),xm=H(r.x-3,r.z),zp=H(r.x,r.z+3),zm=H(r.x,r.z-3);if(xp===null||xm===null||zp===null||zm===null)continue;const gx=(xp-xm)/6,gz=(zp-zm)/6,l=Math.hypot(gx,gz),steep=l>1e-6?l:0,friction=Math.exp(-.16*dt);
 if(steep>.25){const accel=9.8*(steep-.25)/Math.sqrt(1+steep*steep);r.vx-=gx/l*accel*dt;r.vz-=gz/l*accel*dt}
 r.vx*=friction;r.vz*=friction;const speed=Math.hypot(r.vx,r.vz);if(speed>28){r.vx*=28/speed;r.vz*=28/speed}
@@ -242,7 +252,7 @@ near=new THREE.Scene();far=new THREE.Scene();far.background=new THREE.Color(0xbf
 for(const sc of[near,far]){sc.add(new THREE.HemisphereLight(0xcfe8ff,0x7f9150,.65));const l=new THREE.DirectionalLight(0xffe6a8,.7);l.position.set(1,.8,.4);sc.add(l)}
 spawn();
 thick=new THREE.InstancedMesh(shrubG,treeM,800);dirt=new THREE.InstancedMesh(dirtG,dirtM,200);for(const m of[thick,dirt]){m.count=0;m.frustumCulled=false;near.add(m)}patchAt=null;
-chunks=new Map();peaks=new Map();roads=new Map();waters=new Map();fetched=farAt=null;fall=null;rockfalls=[];rockfallCooldown=0;note='Loading terrain…';
+chunks=new Map();peaks=new Map();roads=new Map();waters=new Map();fetched=farAt=null;fall=null;rockfalls=[];screeStepDistance=0;note='Loading terrain…';
 if(p.route[0]){const[x,z]=local(...p.route[0]);yaw=Math.atan2(p.x-x,p.z-z)}}
 let stick=null,look=null;
 function controls(){const c=ren.domElement;
@@ -288,10 +298,12 @@ if(fall){const gx=H(p.x+3,p.z)-H(p.x-3,p.z),gz=H(p.x,p.z+3)-H(p.x,p.z-3),l=Math.
 if(fall.t>.4&&slope(p.x,p.z)<=1){const d=fall.from-H(p.x,p.z);fall=null;if(d>100)return leave(`You fell ${Math.round(d)} m and did not survive.`,true);note='You fell '+Math.round(d)+' m'}}
 else if(stick||keys.size){const key=(a,b)=>keys.has(a)||keys.has(b)?1:0,fast=sprint||!!key('ShiftLeft','ShiftRight');
 const f=stick?-stick.dy:key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),s=stick?stick.dx:key('KeyD','ArrowRight')-key('KeyA','ArrowLeft');let vx=-Math.sin(yaw)*f+Math.cos(yaw)*s,vz=-Math.cos(yaw)*f-Math.sin(yaw)*s;const m=Math.hypot(vx,vz);
-if(m>.1){const step=(fast?5:3)*Math.min(1,m)*(testSpeed?10:1)*dt,[nx,nz]=slideMove(vx/m*step,vz/m*step),h=H(nx,nz),moved=Math.hypot(nx-p.x,nz-p.z);
-if(moved>.001&&h!==null&&(h<=y||slope(nx,nz)<=1)){p.x=nx;p.z=nz;phase+=moved*2.5;note='';if(!fall&&rockfallCooldown===0&&scree(nx,nz,h)&&Math.random()<1-Math.exp(-moved*.004*slopeAt(nx,nz))&&startRockfall(nx,nz))rockfallCooldown=10}else note='Blocked, find a way around'}}
+if(m>.1){const step=(fast?5:3)*Math.min(1,m)*(testSpeed?10:1)*dt,[nx,nz]=slideMove(vx/m*step,vz/m*step),h=H(nx,nz),moved=Math.hypot(nx-p.x,nz-p.z);if(h!==null&&(h<=y||slope(nx,nz)<=1))pushBigRocks(vx/m*step,vz/m*step,dt,p.x,p.z);
+if(moved>.001&&h!==null&&(h<=y||slope(nx,nz)<=1)){p.x=nx;p.z=nz;phase+=moved*2.5;note='';
+if(scree(nx,nz,h)){screeStepDistance+=moved;let checks=0;while(screeStepDistance>=.5&&checks++<4){screeStepDistance-=.5;if(Math.random()<.82&&startRockfall(nx,nz))break}}else screeStepDistance=0
+}else note='Blocked, find a way around'}}
 if(!fall&&slope(p.x,p.z)>1)fall={t:0,from:y,distance:0};
-updateRockfalls(dt);
+updatePushableRocks(dt);updateRockfalls(dt);
 const Y=H(p.x,p.z),onScree=scree(p.x,p.z,Y);animate(dt,now/1000);patch();
 cam.position.set(p.x,Y+1.75+Math.sin(phase*1.5)*.05,p.z);cam.rotation.set(-pitch,yaw,0,'YXZ');
 here=[...peaks.values()].find(s=>s.mesh&&Math.hypot(s.x-p.x,s.z-p.z)<8)||null;$('sign').hidden=!here;
