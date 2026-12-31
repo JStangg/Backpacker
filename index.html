@@ -88,7 +88,7 @@ $('reset').onclick=()=>{start=null;route=[];est++;line.remove();mark.forEach(m=>
 const saved=read('pbw_save',null);
 if(saved){const b=document.createElement('button');b.textContent='Resume last hike';b.onclick=()=>begin(saved);$('q').parentNode.append(b)}
 // ---------- the 3D world ----------
-let ren,cam,near,far,man,legs,p=null,yaw=0,pitch=0,chunks,peaks,roads,waters,fetched,farAt,sprint=false,testSpeed=false,fall=null,fallCam=0,note='',phase=0;
+let ren,cam,near,far,man,legs,p=null,yaw=0,pitch=0,chunks,peaks,roads,waters,fetched,farAt,sprint=false,testSpeed=false,fall=null,fallCam=0,health=100,note='',phase=0;
 let rockfalls=[],screeStepDistance=0;
 const bands=new THREE.DataTexture(new Uint8Array([140,200,255]),3,1,THREE.LuminanceFormat);bands.needsUpdate=true;
 const toon=o=>new THREE.MeshToonMaterial(Object.assign({gradientMap:bands,fog:false},o));
@@ -188,8 +188,10 @@ r.vx*=friction;r.vz*=friction;const speed=Math.hypot(r.vx,r.vz);if(speed>28){r.v
 const nx=r.x+r.vx*dt,nz=r.z+r.vz*dt,h=H(nx,nz);r.age+=dt;
 if(h===null||r.age>18||(steep<.28&&speed<.5)){near.remove(r.mesh);rockfalls.splice(i,1);continue}
 r.x=nx;r.z=nz;r.distance+=speed*dt;r.mesh.position.set(nx,h+r.radius*.65,nz);r.mesh.rotation.x+=r.vz*dt/r.radius;r.mesh.rotation.z-=r.vx*dt/r.radius;
-if(Math.hypot(nx-p.x,nz-p.z)<r.radius+.8){const py=H(p.x,p.z);if(!fall&&py!==null){p.x+=r.vx/(speed||1)*.8;p.z+=r.vz/(speed||1)*.8;fall={t:0,drop:0,travel:0,limit:10+Math.random()*10,kind:'impact',vx:r.vx*.6,vz:r.vz*.6};note='A rolling rock knocked you off balance'}near.remove(r.mesh);rockfalls.splice(i,1)}
-}}
+if(!r.hitPlayer&&Math.hypot(nx-p.x,nz-p.z)<r.radius+.8){r.hitPlayer=true;const damage=Math.max(1,Math.min(100,Math.round(100*Math.pow(r.radius/.32,3)*Math.pow(speed/12,2)))),py=H(p.x,p.z),impulse=1/(speed||1);health=Math.max(0,health-damage);
+if(py!==null){p.x+=r.vx*impulse;p.z+=r.vz*impulse;if(!fall)fall={t:0,drop:0,travel:0,kind:'impact',vx:r.vx*.6,vz:r.vz*.6};else{fall.vx+=r.vx*.6;fall.vz+=r.vz*.6}}
+note=`Rock impact: ${damage} damage`;near.remove(r.mesh);rockfalls.splice(i,1);if(health<=0){leave('You were injured by a rock and could not continue.',true);return true}}
+}return false}
 // ---------- critters ----------
 let critters=[];
 const KINDS={deer:{n:4,s:1,v:1,flee:25,run:9,c:0x9a6b43},rabbit:{n:8,s:.3,v:.8,flee:9,run:7,c:0xb8a58a},squirrel:{n:10,s:.2,v:1.2,flee:7,run:6,c:0x8a4f2a},bird:{n:12,s:.2,v:6,flee:0,run:0,c:0x2c3550}};
@@ -257,7 +259,7 @@ for(const side of[-1,1]){part(new THREE.BoxGeometry(.18,.62,.2),pants,side*.14,.
 near.add(man);man.visible=false;fallCam=0;
 spawn();
 thick=new THREE.InstancedMesh(shrubG,treeM,800);dirt=new THREE.InstancedMesh(dirtG,dirtM,200);for(const m of[thick,dirt]){m.count=0;m.frustumCulled=false;near.add(m)}patchAt=null;
-chunks=new Map();peaks=new Map();roads=new Map();waters=new Map();fetched=farAt=null;fall=null;rockfalls=[];screeStepDistance=0;note='Loading terrain…';
+chunks=new Map();peaks=new Map();roads=new Map();waters=new Map();fetched=farAt=null;fall=null;health=100;rockfalls=[];screeStepDistance=0;note='Loading terrain…';
 if(p.route[0]){const[x,z]=local(...p.route[0]);yaw=Math.atan2(p.x-x,p.z-z)}}
 let stick=null,look=null;
 function controls(){const c=ren.domElement;
@@ -305,16 +307,16 @@ speed=Math.hypot(fall.vx,fall.vz);if(speed>18){fall.vx*=18/speed;fall.vz*=18/spe
 const px=p.x,pz=p.z,[nx,nz]=slideMove(fall.vx*dt,fall.vz*dt),moved=Math.hypot(nx-px,nz-pz);p.x=nx;p.z=nz;
 if(dt>0&&moved<speed*dt*.8){fall.vx=(nx-px)/dt;fall.vz=(nz-pz)/dt}
 const nextY=H(p.x,p.z);if(nextY!==null)fall.drop+=Math.max(0,groundY-nextY);fall.travel+=moved;phase+=moved*2.5;fall.t+=dt;
-speed=Math.hypot(fall.vx,fall.vz);const nowSteep=slope(p.x,p.z),impactEnded=fall.kind==='impact'&&nowSteep<=1&&fall.travel>=fall.limit;
-if(fall.t>.4&&nowSteep<=1&&(impactEnded||speed<.6)){const drop=fall.drop;fall=null;note=drop>.5?'You slid '+Math.round(drop)+' m and came to a stop':'You regained your footing'}}
+speed=Math.hypot(fall.vx,fall.vz);const nowSteep=slope(p.x,p.z);
+if(fall.t>.4&&nowSteep<=1&&speed<.6){const drop=fall.drop;fall=null;note=drop>.5?'You slid '+Math.round(drop)+' m and came to a stop':'You regained your footing'}}
 else if(stick||keys.size){const key=(a,b)=>keys.has(a)||keys.has(b)?1:0,fast=sprint||!!key('ShiftLeft','ShiftRight');
 const f=stick?-stick.dy:key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),s=stick?stick.dx:key('KeyD','ArrowRight')-key('KeyA','ArrowLeft');let vx=-Math.sin(yaw)*f+Math.cos(yaw)*s,vz=-Math.cos(yaw)*f-Math.sin(yaw)*s;const m=Math.hypot(vx,vz);
 if(m>.1){const step=(fast?5:3)*Math.min(1,m)*(testSpeed?10:1)*dt,[nx,nz]=slideMove(vx/m*step,vz/m*step),h=H(nx,nz),moved=Math.hypot(nx-p.x,nz-p.z);if(h!==null&&(h<=y||slope(nx,nz)<=1))pushBigRocks(vx/m*step,vz/m*step,dt,p.x,p.z);
 if(moved>.001&&h!==null&&(h<=y||slope(nx,nz)<=1)){p.x=nx;p.z=nz;phase+=moved*2.5;note='';
-if(scree(nx,nz,h)){screeStepDistance+=moved;let checks=0;while(screeStepDistance>=.5&&checks++<4){screeStepDistance-=.5;const risk=sprint ? .7 : .4;if(Math.random()<risk&&startRockfall(nx,nz,h))break}}else screeStepDistance=0
+if(scree(nx,nz,h)){screeStepDistance+=moved;let checks=0;while(screeStepDistance>=.5&&checks++<4){screeStepDistance-=.5;const risk=sprint ? .5 : .2;if(Math.random()<risk&&startRockfall(nx,nz,h))break}}else screeStepDistance=0
 }else note='Blocked, find a way around'}}
 if(!fall&&slope(p.x,p.z)>1)fall={t:0,drop:0,travel:0,kind:'slope',vx:0,vz:0};
-updatePushableRocks(dt);updateRockfalls(dt);
+updatePushableRocks(dt);if(updateRockfalls(dt))return;
 const Y=H(p.x,p.z),onScree=scree(p.x,p.z,Y);animate(dt,now/1000);patch();
 fallCam+=((fall?1:0)-fallCam)*Math.min(1,dt*5);man.visible=fallCam>.01;const fallSpeed=fall?Math.hypot(fall.vx,fall.vz):0,followYaw=fall&&fallSpeed>.5?Math.atan2(-fall.vx,-fall.vz):yaw;
 if(man.visible){man.position.set(p.x,Y,p.z);man.rotation.set(0,followYaw,fall?Math.sin(fall.t*9)*.12:0)}
@@ -322,7 +324,7 @@ cam.position.set(p.x+Math.sin(followYaw)*4.5*fallCam,Y+1.75+Math.sin(phase*1.5)*
 if(fallCam>.001){const first=cam.quaternion.clone();cam.lookAt(p.x,Y+1.05,p.z);const follow=cam.quaternion.clone();cam.quaternion.copy(first.slerp(follow,fallCam))}
 here=[...peaks.values()].find(s=>s.mesh&&Math.hypot(s.x-p.x,s.z-p.z)<8)||null;$('sign').hidden=!here;
 let next='';if(p.route.length){const[tx,tz]=local(...p.route[0]),d=Math.hypot(tx-p.x,tz-p.z);if(d<25)p.route.shift();else{const a=Math.atan2(-(tx-p.x),-(tz-p.z))-yaw,i=(Math.round(a/(Math.PI/4))%8+8)%8;next=`\nNext point ${['↑','↖','←','↙','↓','↘','→','↗'][i]} ${Math.round(d)} m`}}
-$('hud').textContent=`Elevation ${Math.round(Y)} m${onScree?'\nScree':''}${next}${brush(p.x,p.z,Y)?'\nThick brush':''}${here?'\n'+here.name:''}${note?'\n'+note:''}`+(PC?'\n\nClick to look. WASD walk, Shift sprint, E summit log, Esc frees the mouse':'');
+$('hud').textContent=`Health ${health}%\nElevation ${Math.round(Y)} m${onScree?'\nScree':''}${next}${brush(p.x,p.z,Y)?'\nThick brush':''}${here?'\n'+here.name:''}${note?'\n'+note:''}`+(PC?'\n\nClick to look. WASD walk, Shift sprint, E summit log, Esc frees the mouse':'');
 ren.clear();cam.near=5;cam.updateProjectionMatrix();ren.render(far,cam);ren.clearDepth();cam.near=.2;cam.updateProjectionMatrix();ren.render(near,cam);
 if(now-savedAt>5000){savedAt=now;keep()}}
 </script></body></html>
