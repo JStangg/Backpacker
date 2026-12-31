@@ -14,6 +14,7 @@ canvas.game{display:block;touch-action:none}
 button,input,textarea{font:inherit;padding:10px;border:2px solid var(--fg);border-radius:8px;background:#fff;color:var(--fg);box-sizing:border-box}
 input[type=range]{width:100%;border:0}
 #minimap{position:fixed;z-index:4;left:12px;top:calc(env(safe-area-inset-top) + 8px);width:164px;height:128px;border:2px solid #fff;border-radius:8px;box-shadow:0 1px 8px #333;overflow:hidden}
+#weatherFx{position:fixed;inset:0;z-index:3;pointer-events:none;opacity:0;transition:opacity 1s}
 #hud{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 148px);font-weight:700;text-shadow:0 0 4px #fff;pointer-events:none;white-space:pre-line}
 #acts{position:fixed;right:12px;bottom:calc(env(safe-area-inset-bottom) + 16px);display:flex;flex-direction:column;gap:8px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #logbook{display:flex;flex-direction:column;gap:10px}
@@ -24,6 +25,7 @@ input[type=range]{width:100%;border:0}
 </style></head><body>
 <div id="hud" hidden></div>
 <div id="minimap" hidden></div>
+<div id="weatherFx" hidden></div>
 <div id="acts" hidden><button id="sign">Summit log</button><button id="run">Sprint</button><button id="jump">Jump</button><button id="speed" aria-pressed="false">10x speed: Off</button><button id="exit">Save and exit</button></div>
 <div id="plan" class="sheet"><div class="panel"><b>Peak Baggers</b><br><input id="q" placeholder="Search a place" style="width:65%"> <button id="go">Find</button></div><div id="map"></div><div class="panel" id="info"></div></div>
 <div id="log" class="sheet" hidden><div class="panel" style="max-height:100%"><h2 id="ln"></h2><div id="logbook"><div><button id="prevPage">Previous</button> <button id="nextPage">Next</button> <span id="pageNumber"></span></div><article id="logpage"></article><img id="pageDrawing" hidden><input id="who" placeholder="Your name" style="width:100%"><textarea id="note" placeholder="Note" style="width:100%"></textarea><label for="drawing">Draw on your page</label><canvas id="drawing" width="600" height="240"></canvas><button id="ink">Sign this page</button><button id="close">Close</button></div></div></div>
@@ -91,6 +93,7 @@ const saved=read('pbw_save',null);
 if(saved){const b=document.createElement('button');b.textContent='Resume last hike';b.onclick=()=>begin(saved);$('q').parentNode.append(b)}
 // ---------- the 3D world ----------
 let ren,cam,near,far,man,legs,p=null,yaw=0,pitch=0,chunks,peaks,roads,waters,fetched,farAt,sprint=false,testSpeed=false,fall=null,fallCam=0,health=100,jumpT=-1,moveVx=0,moveVz=0,note='',phase=0;
+let weather={kind:'clear',left:90},gust={x:0,z:0,left:0},lightning={next:5,flash:0,bolt:null,alert:0};
 let rockfalls=[],screeStepDistance=0;
 const bands=new THREE.DataTexture(new Uint8Array([140,200,255]),3,1,THREE.LuminanceFormat);bands.needsUpdate=true;
 const toon=o=>new THREE.MeshToonMaterial(Object.assign({gradientMap:bands,fog:false},o));
@@ -261,7 +264,7 @@ for(const side of[-1,1]){part(new THREE.BoxGeometry(.18,.62,.2),pants,side*.14,.
 near.add(man);man.visible=false;fallCam=0;
 spawn();
 thick=new THREE.InstancedMesh(shrubG,treeM,800);dirt=new THREE.InstancedMesh(dirtG,dirtM,200);for(const m of[thick,dirt]){m.count=0;m.frustumCulled=false;near.add(m)}patchAt=null;
-chunks=new Map();peaks=new Map();roads=new Map();waters=new Map();fetched=farAt=null;fall=null;health=100;jumpT=-1;moveVx=moveVz=0;rockfalls=[];screeStepDistance=0;note='Loading terrain…';
+chunks=new Map();peaks=new Map();roads=new Map();waters=new Map();fetched=farAt=null;fall=null;health=100;jumpT=-1;moveVx=moveVz=0;weather={kind:'clear',left:35+Math.random()*65};gust={x:0,z:0,left:0};lightning={next:4,flash:0,bolt:null,alert:0};$('weatherFx').hidden=true;$('weatherFx').style.opacity=0;rockfalls=[];screeStepDistance=0;note='Loading terrain…';
 if(p.route[0]){const[x,z]=local(...p.route[0]);yaw=Math.atan2(p.x-x,p.z-z)}}
 let stick=null,look=null;
 function jumpNow(){if(p&&!fall&&jumpT<0)jumpT=0}
@@ -298,12 +301,22 @@ $('drawing').onpointerup=$('drawing').onpointercancel=()=>{drawing=false};
 $('close').onclick=()=>$('log').hidden=true;
 $('ink').onclick=()=>{const who=$('who').value.trim();if(!who)return;const all=read('pbw_logs',{}),pages=all[here.id]=all[here.id]||[];pages.push({who,note:$('note').value.trim(),on:new Date().toLocaleDateString(),order:pages.length,drawing:hasDrawing?$('drawing').toDataURL() :null});write('pbw_logs',all);write('pbw_name',who);$('note').value='';logPage=pages.length-1;drawCtx.clearRect(0,0,$('drawing').width,$('drawing').height);hasDrawing=false;entries()};
 let last=0,n=0,savedAt=0;
+function removeLightning(){if(lightning.bolt&&near){near.remove(lightning.bolt);lightning.bolt.geometry.dispose();lightning.bolt.material.dispose();lightning.bolt=null}}
+function updateWeather(dt){weather.left-=dt;if(weather.left<=0){if(weather.kind==='clear'){weather.kind=['wind','fog','storm'][Math.floor(Math.random()*3)];weather.left=35+Math.random()*65;if(weather.kind==='storm')lightning.next=2+Math.random()*5}
+else{weather.kind='clear';weather.left=55+Math.random()*100;removeLightning();lightning.flash=0;lightning.alert=0}
+note=weather.kind==='clear'?'The weather clears.':weather.kind==='wind'?'A gusty wind picks up.':weather.kind==='fog'?'Fog rolls in and visibility drops.':'A thunderstorm is moving through.'}
+gust.left-=dt;if(gust.left<=0){const a=Math.random()*Math.PI*2,power=weather.kind==='wind'?.16:weather.kind==='storm'?.1:0;gust={x:Math.cos(a)*power,z:Math.sin(a)*power,left:2+Math.random()*4}}
+if(weather.kind==='storm'){lightning.next-=dt;if(lightning.next<=0){lightning.next=3+Math.random()*9;lightning.flash=.22;lightning.alert=1.5;removeLightning();const a=Math.random()*Math.PI*2,d=18+Math.random()*45,x=p.x+Math.cos(a)*d,z=p.z+Math.sin(a)*d,h=H(x,z);if(h!==null){const pts=[];let bx=x,bz=z,by=h+28+Math.random()*18;pts.push(new THREE.Vector3(bx,by,bz));for(let i=0;i<5;i++){bx+=(Math.random()-.5)*5;bz+=(Math.random()-.5)*5;by-=5+Math.random()*6;pts.push(new THREE.Vector3(bx,by,bz))}pts[pts.length-1].set(x,h,z);lightning.bolt=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0xffffff}));near.add(lightning.bolt)}}}
+lightning.flash=Math.max(0,lightning.flash-dt);lightning.alert=Math.max(0,lightning.alert-dt);if(lightning.flash===0)removeLightning();
+const fx=$('weatherFx');fx.hidden=weather.kind==='clear'&&!lightning.flash;if(lightning.flash){fx.style.background='rgba(255,255,255,.82)';fx.style.opacity='1'}else if(weather.kind==='fog'){fx.style.background='linear-gradient(rgba(220,230,232,.55),rgba(205,218,221,.4))';fx.style.opacity='.85'}else if(weather.kind==='storm'){fx.style.background='linear-gradient(rgba(46,57,68,.42),rgba(66,72,78,.28))';fx.style.opacity='.8'}else{fx.style.background='';fx.style.opacity='0'}
+return weather.kind==='wind'?gust:weather.kind==='storm'?gust:null}
 function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;if(!p||!$('log').hidden)return;
 if(++n%4===0){stream(n<60?20:1);place()}
 if(!fetched||Math.hypot(p.x-fetched[0],p.z-fetched[1])>1500)features();
 const y=H(p.x,p.z);if(y===null){$('hud').textContent='Loading terrain…';return}updateMinimap();
 if(note==='Loading terrain…')note='';
 const slope=(x,z)=>Math.hypot(H(x+3,z)-H(x-3,z),H(x,z+3)-H(x,z-3))/6;
+const wind=updateWeather(dt);
 if(jumpT>=0){jumpT+=dt;if(jumpT>=1.12)jumpT=-1}const jumping=jumpT>=0,jumpHeight=jumping?Math.max(0,5.5*jumpT-4.9*jumpT*jumpT):0;
 if(fall){const gx=(H(p.x+3,p.z)-H(p.x-3,p.z))/6,gz=(H(p.x,p.z+3)-H(p.x,p.z-3))/6,steep=Math.hypot(gx,gz),groundY=y;
 fall.vx-=gx*9.81/(1+steep*steep)*dt;fall.vz-=gz*9.81/(1+steep*steep)*dt;
@@ -314,8 +327,8 @@ if(dt>0&&moved<speed*dt*.8){fall.vx=(nx-px)/dt;fall.vz=(nz-pz)/dt}
 const nextY=H(p.x,p.z);if(nextY!==null)fall.drop+=Math.max(0,groundY-nextY);fall.travel+=moved;phase+=moved*2.5;fall.t+=dt;
 speed=Math.hypot(fall.vx,fall.vz);const nowSteep=slope(p.x,p.z);
 if(fall.t>.4&&nowSteep<=1&&speed<.6){const drop=fall.drop;fall=null;note=drop>.5?'You slid '+Math.round(drop)+' m and came to a stop':'You regained your footing'}}
-else if(stick||keys.size||Math.hypot(moveVx,moveVz)>.02){const key=(a,b)=>keys.has(a)||keys.has(b)?1:0,fast=sprint||!!key('ShiftLeft','ShiftRight');
-const f=stick?-stick.dy:key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),s=stick?stick.dx:key('KeyD','ArrowRight')-key('KeyA','ArrowLeft'),ix=-Math.sin(yaw)*f+Math.cos(yaw)*s,iz=-Math.cos(yaw)*f-Math.sin(yaw)*s,input=Math.hypot(ix,iz),top=(fast?5:3)*(testSpeed?10:1),targetX=input>.1?ix/input*Math.min(1,input)*top:0,targetZ=input>.1?iz/input*Math.min(1,input)*top:0,change=Math.hypot(targetX-moveVx,targetZ-moveVz),maxChange=(input>.1?5.5:9)*dt;
+else if(stick||keys.size||Math.hypot(moveVx,moveVz)>.02||wind){const key=(a,b)=>keys.has(a)||keys.has(b)?1:0,fast=sprint||!!key('ShiftLeft','ShiftRight');
+const f=stick?-stick.dy:key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),s=stick?stick.dx:key('KeyD','ArrowRight')-key('KeyA','ArrowLeft'),ix=-Math.sin(yaw)*f+Math.cos(yaw)*s,iz=-Math.cos(yaw)*f-Math.sin(yaw)*s,input=Math.hypot(ix,iz),top=(fast?5:3)*(testSpeed?10:1);let targetX=input>.1?ix/input*Math.min(1,input)*top:0,targetZ=input>.1?iz/input*Math.min(1,input)*top:0;if(wind){targetX+=wind.x;targetZ+=wind.z}const change=Math.hypot(targetX-moveVx,targetZ-moveVz),maxChange=(input>.1?5.5:9)*dt;
 if(change>maxChange){moveVx+=(targetX-moveVx)*maxChange/change;moveVz+=(targetZ-moveVz)*maxChange/change}else{moveVx=targetX;moveVz=targetZ}
 const speed=Math.hypot(moveVx,moveVz);if(speed>.02){const px=p.x,pz=p.z,dx=moveVx*dt,dz=moveVz*dt,[nx,nz]=jumping?[px+dx,pz+dz]:slideMove(dx,dz),h=H(nx,nz),moved=Math.hypot(nx-px,nz-pz);if(!jumping&&h!==null&&(h<=y||slope(nx,nz)<=1))pushBigRocks(dx,dz,dt,px,pz);
 if(moved>.001&&h!==null&&(jumping||h<=y||slope(nx,nz)<=1)){p.x=nx;p.z=nz;phase+=moved*2.5;note='';
@@ -331,7 +344,7 @@ cam.position.set(p.x+Math.sin(followYaw)*4.5*fallCam,Y+1.75+jumpHeight+Math.sin(
 if(fallCam>.001){const first=cam.quaternion.clone();cam.lookAt(p.x,Y+1.05,p.z);const follow=cam.quaternion.clone();cam.quaternion.copy(first.slerp(follow,fallCam))}
 here=[...peaks.values()].find(s=>s.mesh&&Math.hypot(s.x-p.x,s.z-p.z)<8)||null;$('sign').hidden=!here;
 let next='';if(p.route.length){const[tx,tz]=local(...p.route[0]),d=Math.hypot(tx-p.x,tz-p.z);if(d<25)p.route.shift();else{const a=Math.atan2(-(tx-p.x),-(tz-p.z))-yaw,i=(Math.round(a/(Math.PI/4))%8+8)%8;next=`\nNext point ${['↑','↖','←','↙','↓','↘','→','↗'][i]} ${Math.round(d)} m`}}
-$('hud').textContent=`Health ${health}%\nElevation ${Math.round(Y)} m${onScree?'\nScree':''}${next}${brush(p.x,p.z,Y)?'\nThick brush':''}${here?'\n'+here.name:''}${note?'\n'+note:''}`+(PC?'\n\nClick to look. WASD walk, Shift sprint, Space jump, E summit log, Esc frees the mouse':'');
+$('hud').textContent=`Health ${health}%\nElevation ${Math.round(Y)} m\nWeather: ${weather.kind==='clear'?'Clear':weather.kind==='wind'?'Windy':weather.kind==='fog'?'Fog':'Thunderstorm'}${lightning.alert>0?'\nLightning nearby!':''}${onScree?'\nScree':''}${next}${brush(p.x,p.z,Y)?'\nThick brush':''}${here?'\n'+here.name:''}${note?'\n'+note:''}`+(PC?'\n\nClick to look. WASD walk, Shift sprint, Space jump, E summit log, Esc frees the mouse':'');
 ren.clear();cam.near=5;cam.updateProjectionMatrix();ren.render(far,cam);ren.clearDepth();cam.near=.2;cam.updateProjectionMatrix();ren.render(near,cam);
 if(now-savedAt>5000){savedAt=now;keep()}}
 </script></body></html>
