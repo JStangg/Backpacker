@@ -18,7 +18,7 @@ input[type=range]{width:100%;border:0}
 @media (min-width:900px){#plan{display:grid;grid-template:auto 1fr / 380px 1fr}#plan>.panel{max-height:none;grid-column:1}#map{grid-column:2;grid-row:1 / 3}#log>.panel{width:600px;margin:0 auto}}
 </style></head><body>
 <div id="hud" hidden></div>
-<div id="acts" hidden><button id="sign">Summit log</button><button id="drink">Drink</button><button id="eat">Eat</button><button id="run">Sprint</button><button id="exit">Save and exit</button></div>
+<div id="acts" hidden><button id="sign">Summit log</button><button id="drink">Drink</button><button id="eat">Eat</button><button id="run">Sprint</button><button id="speed" aria-pressed="false">10x speed: Off</button><button id="exit">Save and exit</button></div>
 <div id="plan" class="sheet"><div class="panel"><b>Peak Baggers</b><br><input id="q" placeholder="Search a place" style="width:65%"> <button id="go">Find</button></div><div id="map"></div><div class="panel" id="info"></div></div>
 <div id="log" class="sheet" hidden><div class="panel" style="max-height:100%"><h2 id="ln"></h2><div id="entries"></div><input id="who" placeholder="Your name" style="width:100%"><textarea id="note" placeholder="Note" style="width:100%"></textarea><button id="ink">Sign the log</button> <button id="close">Close</button></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -78,7 +78,7 @@ $('reset').onclick=()=>{start=null;route=[];est++;line.remove();mark.forEach(m=>
 const saved=read('pbw_save',null);
 if(saved){const b=document.createElement('button');b.textContent='Resume last hike';b.onclick=()=>begin(saved);$('q').parentNode.append(b)}
 // ---------- the 3D world ----------
-let ren,cam,near,far,man,legs,p=null,yaw=0,pitch=0,chunks,peaks,roads,waters,fetched,farAt,sprint=false,fall=null,note='',phase=0;
+let ren,cam,near,far,man,legs,p=null,yaw=0,pitch=0,chunks,peaks,roads,waters,fetched,farAt,sprint=false,testSpeed=false,fall=null,note='',phase=0;
 const bands=new THREE.DataTexture(new Uint8Array([140,200,255]),3,1,THREE.LuminanceFormat);bands.needsUpdate=true;
 const toon=o=>new THREE.MeshToonMaterial(Object.assign({gradientMap:bands},o));
 const ground=toon({vertexColors:true}),rockM=toon({color:0x9a958c}),leafM=toon({color:0x5c9e39}),rockG=new THREE.IcosahedronGeometry(1,0),treeG=new THREE.ConeGeometry(2,7,8).translate(0,3.5,0);
@@ -194,8 +194,8 @@ for(const[id,w]of waters)if(w.mesh)for(const r of roads.values())if(!r.bridgeWat
 for(const s of peaks.values()){if(s.mesh||Math.hypot(s.x-p.x,s.z-p.z)>700)continue;
 let top=H(s.x,s.z);if(top===null)continue;let bx=s.x,bz=s.z;for(let a=-40;a<=40;a+=8)for(let b=-40;b<=40;b+=8){const h=H(s.x+a,s.z+b);if(h>top){top=h;bx=s.x+a;bz=s.z+b}}
 s.x=bx;s.z=bz;s.mesh=new THREE.Group();let y=0;[1.1,.9,.75,.6,.45,.32].forEach((r,i)=>{const m=new THREE.Mesh(rockG,rockM);m.scale.set(r,r*.55,r);m.position.y=y+=r*.6;m.rotation.y=i*2;s.mesh.add(m)});s.mesh.position.set(bx,top,bz);near.add(s.mesh)}}
-function begin(s){$('plan').hidden=true;$('hud').hidden=$('acts').hidden=false;$('run').hidden=PC;setOrigin(s.lat,s.lon);p={...s,route:s.route.slice()};
-if(!ren){ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,PC?2:1.5));ren.autoClear=false;ren.domElement.className='game';document.body.prepend(ren.domElement);cam=new THREE.PerspectiveCamera(65,1,1,30000);controls();requestAnimationFrame(loop)}
+function begin(s){$('plan').hidden=true;$('hud').hidden=$('acts').hidden=false;$('run').hidden=PC;testSpeed=false;$('speed').textContent='10x speed: Off';$('speed').setAttribute('aria-pressed','false');setOrigin(s.lat,s.lon);p={...s,route:s.route.slice()};
+if(!ren){ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,PC?2:1.5));ren.autoClear=false;ren.domElement.className='game';document.body.prepend(ren.domElement);cam=new THREE.PerspectiveCamera(70,1,1,30000);controls();requestAnimationFrame(loop)}
 ren.domElement.hidden=false;ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();
 near=new THREE.Scene();far=new THREE.Scene();far.background=new THREE.Color(0xbfe0ee);near.fog=new THREE.Fog(0xbfe0ee,PC?160:110,PC?1200:950);far.fog=new THREE.Fog(0xbfe0ee,600,9000);
 for(const sc of[near,far]){sc.add(new THREE.HemisphereLight(0xcfe8ff,0x7f9150,.65));const l=new THREE.DirectionalLight(0xffe6a8,.7);l.position.set(1,.8,.4);sc.add(l)}
@@ -216,6 +216,7 @@ if(e.code==='KeyQ')$('drink').click();if(e.code==='KeyF')$('eat').click();if(e.c
 addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());
 addEventListener('resize',()=>{if(!ren)return;ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
 $('run').onpointerdown=()=>sprint=true;$('run').onpointerup=$('run').onpointercancel=$('run').onpointerleave=()=>sprint=false;
+$('speed').onclick=()=>{testSpeed=!testSpeed;$('speed').textContent='10x speed: '+(testSpeed?'On':'Off');$('speed').setAttribute('aria-pressed',String(testSpeed))};
 $('drink').onclick=()=>{if(p.water>=.5){p.water-=.5;p.hyd=Math.min(100,p.hyd+30)}};
 $('eat').onclick=()=>{if(p.food>=1){p.food--;p.en=Math.min(100,p.en+35)}};
 const keep=()=>{if(p)write('pbw_save',p)};addEventListener('pagehide',keep);
@@ -237,7 +238,7 @@ if(fall){const gx=H(p.x+3,p.z)-H(p.x-3,p.z),gz=H(p.x,p.z+3)-H(p.x,p.z-3),l=Math.
 if(fall.t>.4&&slope(p.x,p.z)<1||fall.t>8){const d=fall.from-H(p.x,p.z);fall=null;if(d>100)return leave(`You fell ${Math.round(d)} m and did not survive.`,true);p.en-=d*.4;note='You fell '+Math.round(d)+' m'}}
 else if(stick||keys.size){const key=(a,b)=>keys.has(a)||keys.has(b)?1:0,fast=sprint||!!key('ShiftLeft','ShiftRight');
 const f=stick?-stick.dy:key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),s=stick?stick.dx:key('KeyD','ArrowRight')-key('KeyA','ArrowLeft');let vx=-Math.sin(yaw)*f+Math.cos(yaw)*s,vz=-Math.cos(yaw)*f-Math.sin(yaw)*s;const m=Math.hypot(vx,vz);
-if(m>.1){const step=(fast?5:3)*Math.min(1,m)*dt,nx=p.x+vx/m*step,nz=p.z+vz/m*step,h=H(nx,nz);
+if(m>.1){const step=(fast?5:3)*Math.min(1,m)*(testSpeed?10:1)*dt,nx=p.x+vx/m*step,nz=p.z+vz/m*step,h=H(nx,nz);
 if(h!==null&&(h<=y||slope(nx,nz)<=1.2)&&!blocked(nx,nz)){p.x=nx;p.z=nz;phase+=step*2.5;
 const load=(1+(p.water+p.food*.5)/30)*(fast?2.5:1),up=Math.max(0,h-y);p.en-=(step*.012+up*.08)*load;p.hyd-=(step*.025+up*.1)*load;note='';if(slope(nx,nz)>1.2)fall={t:0,from:y}}else note='Blocked, find a way around'}}
 p.en-=dt*.01;p.hyd-=dt*.02;
