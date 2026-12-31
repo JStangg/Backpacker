@@ -26,8 +26,9 @@ input[type=range]{width:100%;border:0}
 <div id="hud" hidden></div>
 <div id="minimap" hidden></div>
 <div id="weatherFx" hidden></div>
-<div id="acts" hidden><button id="sign">Summit log</button><button id="run">Sprint</button><button id="jump">Jump</button><button id="speed" aria-pressed="false">10x speed: Off</button><button id="exit">Save and exit</button></div>
-<div id="plan" class="sheet"><div class="panel"><b>Peak Baggers</b><br><input id="q" placeholder="Search a place" style="width:65%"> <button id="go">Find</button></div><div id="map"></div><div class="panel" id="info"></div></div>
+<div id="acts" hidden><button id="sign">Summit log</button><button id="run">Sprint</button><button id="jump">Jump</button><button id="speed" aria-pressed="false">10x speed: Off</button><button id="book">Journal</button><button id="exit">Save and exit</button></div>
+<div id="plan" class="sheet"><div class="panel"><b>Peak Baggers</b><br><input id="q" placeholder="Search a place" style="width:65%"> <button id="go">Find</button> <button id="book2">Journal</button></div><div id="map"></div><div class="panel" id="info"></div></div>
+<div id="journal" class="sheet" hidden><div class="panel" style="max-height:100%"><h2>Journal</h2><div id="stats"></div><button id="shut">Close</button></div></div>
 <div id="log" class="sheet" hidden><div class="panel" style="max-height:100%"><h2 id="ln"></h2><div id="logbook"><div><button id="prevPage">Previous</button> <button id="nextPage">Next</button> <span id="pageNumber"></span></div><article id="logpage"></article><img id="pageDrawing" hidden><input id="who" placeholder="Your name" style="width:100%"><textarea id="note" placeholder="Note" style="width:100%"></textarea><label for="drawing">Draw on your page</label><canvas id="drawing" width="600" height="240"></canvas><button id="ink">Sign this page</button><button id="close">Close</button></div></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -188,6 +189,31 @@ for(const h of hits){const ox=h.bx-h.ax,oz=h.bz-h.az,t=Math.max(0,Math.min(1,((x
 return[x,z]}
 let scramble=0;
 function deflect(dx,dz,y,stay){for(const a of[.5,-.5,1,-1,1.4,-1.4]){const c=Math.cos(a),s=Math.sin(a),[x,z]=slideMove((dx*c-dz*s)*c,(dx*s+dz*c)*c),h=H(x,z);if(h!==null&&(h<=y||slopeAt(x,z)<=1))return[x,z,h]}return stay}
+// ---------- journal ----------
+const stats=Object.assign({dist:0,gain:0,loss:0,time:0,high:0,hikes:0,longest:0,visits:0,summits:{},slides:0,longSlide:0,rocks:0,jumps:0,brush:0,scree:0},read('pbw_stats',{}));
+let tr=null,lastTop=null,statsAt=0;
+const saveStats=()=>write('pbw_stats',stats);addEventListener('pagehide',saveStats);
+function track(dt,Y,onScree){const e=elev(p.x,p.z);if(testSpeed||e===null){tr=null;return}
+if(!tr){tr={x:p.x,z:p.z,ref:e};return}
+const d=Math.hypot(p.x-tr.x,p.z-tr.z);tr.x=p.x;tr.z=p.z;stats.time+=dt;stats.high=Math.max(stats.high,e);
+if(d<20){stats.dist+=d;p.dist=(p.dist||0)+d;stats.longest=Math.max(stats.longest,p.dist);if(brush(p.x,p.z,Y))stats.brush+=d;if(onScree)stats.scree+=d}
+// only count climbs and drops over 3 m, so bumpy ground does not inflate the totals
+if(e-tr.ref>3){stats.gain+=e-tr.ref;tr.ref=e}else if(tr.ref-e>3){stats.loss+=tr.ref-e;tr.ref=e}
+if(here&&here.id!==lastTop){lastTop=here.id;stats.visits++;const[lat,lon]=geo(here.x,here.z);stats.summits[here.id]={n:here.name,lat,lon,h:Math.round(e),...stats.summits[here.id]&&{h:stats.summits[here.id].h}};saveStats()}
+if((statsAt+=dt)>5){statsAt=0;saveStats()}}
+function showJournal(){const tops=Object.values(stats.summits),logs=read('pbw_logs',{}),all=new Map();let lists=0;
+for(const key in ultraContinents){const c=read('pbw_ultra_'+key,null);if(c&&c.rows){lists++;for(const r of c.rows)all.set(r.id,r)}}
+const ultras=[...all.values()].filter(u=>tops.some(t=>Math.hypot(t.lat-u.lat,(t.lon-u.lon)*Math.cos(t.lat*Math.PI/180))<.0045)).length;
+const km=m=>(m/1000).toFixed(1)+' km',m=v=>Math.round(v).toLocaleString()+' m',best=tops.slice().sort((a,b)=>b.h-a.h)[0],n=Object.keys(ultraContinents).length;
+const rows=[['Distance travelled',km(stats.dist)],['Elevation gained',m(stats.gain)],['Elevation descended',m(stats.loss)],['Everests climbed',(stats.gain/8849).toFixed(2)],
+['Summits reached',new Set([...Object.keys(stats.summits),...Object.keys(logs)]).size],['Cairn visits',stats.visits],['First ascents',Object.keys(logs).length],
+['Ultra-prominent summits',all.size?`${ultras} of ${all.size.toLocaleString()}${lists<n?' (still counting)':''}`:'Loading the list…'],
+['Highest summit',best?`${esc(best.n)}, ${m(best.h)}`:'None yet'],['Highest point stood on',m(stats.high)],['Time on the move and at rest',`${Math.floor(stats.time/3600)} h ${Math.floor(stats.time/60)%60} min`],
+['Hikes started',stats.hikes],['Longest hike',km(stats.longest)],['Brush bashed',km(stats.brush)],['Scree crossed',km(stats.scree)],['Slides',stats.slides],['Longest slide',m(stats.longSlide)],['Rock hits',stats.rocks],['Jumps',stats.jumps]];
+$('stats').innerHTML=rows.map(([a,b])=>`<p style="display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #bbb;margin:8px 0"><span>${a}</span><b>${b}</b></p>`).join('')}
+function openJournal(){$('journal').hidden=false;stick=null;sprint=false;keys.clear();document.exitPointerLock&&document.exitPointerLock();showJournal();
+const refresh=()=>{if(!$('journal').hidden)showJournal()};for(const key in ultraContinents)Promise.resolve(loadUltraPeaks(key)).then(refresh);setTimeout(refresh,4000);setTimeout(refresh,12000)}
+$('book').onclick=$('book2').onclick=openJournal;$('shut').onclick=()=>$('journal').hidden=true;
 function startRockfall(x,z,foot){const gx=(H(x+3,z)-H(x-3,z))/6,gz=(H(x,z+3)-H(x,z-3))/6,l=Math.hypot(gx,gz);if(l<.38)return;
 const ux=gx/l,uz=gz/l,spots=[];for(let along=6;along<=24;along+=2)for(let side=-4;side<=4;side+=2){const rx=x-ux*along-uz*side,rz=z-uz*along+ux*side,h=H(rx,rz);if(h!==null&&h<foot-2&&h>foot-14&&scree(rx,rz,h))spots.push([rx,rz,h])}
 if(!spots.length)return;let count=0;for(let i=0,n=Math.min(1+Math.floor(Math.random()*3),Math.max(0,240-rockfalls.length));i<n;i++){const[rX,rZ,h]=spots[Math.floor(Math.random()*spots.length)],radius=.11+Math.random()*.21,rx=rX+(Math.random()-.5)*.8,rz=rZ+(Math.random()-.5)*.8,rh=H(rx,rz);if(rh===null||rh>=foot-1.8||rh<foot-14.5||!scree(rx,rz,rh))continue;
@@ -209,7 +235,7 @@ r.vx*=friction;r.vz*=friction;const speed=Math.hypot(r.vx,r.vz);if(speed>28){r.v
 const nx=r.x+r.vx*dt,nz=r.z+r.vz*dt,h=H(nx,nz);r.age+=dt;
 if(h===null||r.age>18||(steep<.28&&speed<.5)){near.remove(r.mesh);rockfalls.splice(i,1);continue}
 r.x=nx;r.z=nz;r.distance+=speed*dt;r.mesh.position.set(nx,h+r.radius*.65,nz);r.mesh.rotation.x+=r.vz*dt/r.radius;r.mesh.rotation.z-=r.vx*dt/r.radius;
-if(!r.hitPlayer&&Math.hypot(nx-p.x,nz-p.z)<r.radius+.8){r.hitPlayer=true;const damage=Math.max(1,Math.min(100,Math.round(100*Math.pow(r.radius/.32,3)*Math.pow(speed/12,2)))),py=H(p.x,p.z),impulse=1/(speed||1);health=Math.max(0,health-damage);
+if(!r.hitPlayer&&Math.hypot(nx-p.x,nz-p.z)<r.radius+.8){r.hitPlayer=true;const damage=Math.max(1,Math.min(100,Math.round(100*Math.pow(r.radius/.32,3)*Math.pow(speed/12,2)))),py=H(p.x,p.z),impulse=1/(speed||1);stats.rocks++,saveStats(),health=Math.max(0,health-damage);
 if(py!==null){p.x+=r.vx*impulse;p.z+=r.vz*impulse;moveVx=moveVz=0;if(!fall)fall={t:0,drop:0,travel:0,kind:'impact',vx:r.vx*.6,vz:r.vz*.6};else{fall.vx+=r.vx*.6;fall.vz+=r.vz*.6}}
 note=`Rock impact: ${damage} damage`;near.remove(r.mesh);rockfalls.splice(i,1);if(health<=0){leave('You were injured by a rock and could not continue.',true);return true}}
 }return false}
@@ -280,17 +306,17 @@ for(const side of[-1,1]){part(new THREE.BoxGeometry(.18,.62,.2),pants,side*.14,.
 near.add(man);man.visible=false;fallCam=0;
 spawn();
 thick=new THREE.InstancedMesh(shrubG,treeM,800);dirt=new THREE.InstancedMesh(dirtG,dirtM,200);for(const m of[thick,dirt]){m.count=0;m.frustumCulled=false;near.add(m)}patchAt=null;
-chunks=new Map();peaks=new Map();roads=new Map();waters=new Map();fetched=farAt=null;fall=null;health=100;jumpT=-1;scramble=0;moveVx=moveVz=0;weather={kind:'clear',left:35+Math.random()*65};gust={x:0,z:0,left:0};lightning={next:4,flash:0,bolt:null,alert:0};$('weatherFx').hidden=true;$('weatherFx').style.opacity=0;rockfalls=[];screeStepDistance=0;note='Loading terrain…';
+chunks=new Map();peaks=new Map();roads=new Map();waters=new Map();fetched=farAt=null;fall=null;health=100;jumpT=-1;scramble=0;tr=null;lastTop=null;if(!p.hike){p.hike=1;p.dist=0;stats.hikes++;saveStats()}moveVx=moveVz=0;weather={kind:'clear',left:35+Math.random()*65};gust={x:0,z:0,left:0};lightning={next:4,flash:0,bolt:null,alert:0};$('weatherFx').hidden=true;$('weatherFx').style.opacity=0;rockfalls=[];screeStepDistance=0;note='Loading terrain…';
 if(p.route[0]){const[x,z]=local(...p.route[0]);yaw=Math.atan2(p.x-x,p.z-z)}}
 let stick=null,look=null;
-function jumpNow(){if(p&&!fall&&jumpT<0)jumpT=0}
+function jumpNow(){if(p&&!fall&&jumpT<0){jumpT=0;if(!testSpeed)stats.jumps++}}
 function controls(){const c=ren.domElement;
 c.onpointerdown=e=>{if(e.pointerType==='mouse'){c.requestPointerLock();return}const o={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0};c.setPointerCapture(e.pointerId);if(e.clientX<innerWidth/2&&!stick)stick=o;else look=o};
 c.onpointermove=e=>{if(stick&&e.pointerId===stick.id){stick.dx=(e.clientX-stick.x)/50;stick.dy=(e.clientY-stick.y)/50}else if(look&&e.pointerId===look.id){yaw-=(e.clientX-look.x)*.006;pitch=Math.max(-1.3,Math.min(1.3,pitch+(e.clientY-look.y)*.004));look.x=e.clientX;look.y=e.clientY}};
 c.onpointerup=c.onpointercancel=e=>{if(stick&&e.pointerId===stick.id)stick=null;if(look&&e.pointerId===look.id)look=null}}
 // mouse look, keyboard walking
 document.addEventListener('mousemove',e=>{if(!ren||document.pointerLockElement!==ren.domElement)return;yaw-=e.movementX*.0025;pitch=Math.max(-1.4,Math.min(1.4,pitch+e.movementY*.0025))});
-addEventListener('keydown',e=>{if(!p)return;if(e.code==='Escape'){$('log').hidden=true;return}if(!$('log').hidden||/INPUT|TEXTAREA/.test(e.target.tagName))return;
+addEventListener('keydown',e=>{if(!p)return;if(e.code==='Escape'){$('log').hidden=$('journal').hidden=true;return}if(e.code==='KeyJ'&&$('log').hidden){$('journal').hidden?openJournal():$('journal').hidden=true;return}if(!$('log').hidden||!$('journal').hidden||/INPUT|TEXTAREA/.test(e.target.tagName))return;
 if(/^Arrow|Space/.test(e.code))e.preventDefault();if(e.code==='Space'){if(!e.repeat)jumpNow();return}keys.add(e.code);if(e.repeat)return;
 if(e.code==='KeyE'&&here){e.preventDefault();$('sign').click()}});
 addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());
@@ -299,7 +325,7 @@ $('run').onpointerdown=()=>sprint=true;$('run').onpointerup=$('run').onpointerca
 $('jump').onclick=jumpNow;
 $('speed').onclick=()=>{testSpeed=!testSpeed;$('speed').textContent='10x speed: '+(testSpeed?'On':'Off');$('speed').setAttribute('aria-pressed',String(testSpeed))};
 const keep=()=>{if(p)write('pbw_save',p)};addEventListener('pagehide',keep);
-function leave(msg,dead){keys.clear();document.exitPointerLock&&document.exitPointerLock();if(dead)write('pbw_save',null);else keep();p=null;ren.domElement.hidden=true;$('hud').hidden=$('acts').hidden=$('minimap').hidden=true;$('plan').hidden=false;map.invalidateSize();say(msg)}
+function leave(msg,dead){saveStats();keys.clear();document.exitPointerLock&&document.exitPointerLock();if(dead)write('pbw_save',null);else keep();p=null;ren.domElement.hidden=true;$('hud').hidden=$('acts').hidden=$('minimap').hidden=true;$('plan').hidden=false;map.invalidateSize();say(msg)}
 $('exit').onclick=()=>leave('Hike saved. Reload the page to resume it.');
 let here=null,logPage=0,drawing=false,hasDrawing=false;
 const drawCtx=$('drawing').getContext('2d');
@@ -326,7 +352,7 @@ if(weather.kind==='storm'){lightning.next-=dt;if(lightning.next<=0){lightning.ne
 lightning.flash=Math.max(0,lightning.flash-dt);lightning.alert=Math.max(0,lightning.alert-dt);if(lightning.flash===0)removeLightning();
 const fx=$('weatherFx');fx.hidden=weather.kind==='clear'&&!lightning.flash;if(lightning.flash){fx.style.background='rgba(255,255,255,.82)';fx.style.opacity='1'}else if(weather.kind==='fog'){fx.style.background='linear-gradient(rgba(220,230,232,.55),rgba(205,218,221,.4))';fx.style.opacity='.85'}else if(weather.kind==='storm'){fx.style.background='linear-gradient(rgba(46,57,68,.42),rgba(66,72,78,.28))';fx.style.opacity='.8'}else{fx.style.background='';fx.style.opacity='0'}
 return weather.kind==='wind'?gust:weather.kind==='storm'?gust:null}
-function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;if(!p||!$('log').hidden)return;
+function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;if(!p||!$('log').hidden||!$('journal').hidden)return;
 if(++n%4===0){stream(n<60?20:1);place()}
 if(!fetched||Math.hypot(p.x-fetched[0],p.z-fetched[1])>1500)features();
 const y=H(p.x,p.z);if(y===null){$('hud').textContent='Loading terrain…';return}updateMinimap();
@@ -344,7 +370,7 @@ const nextY=H(p.x,p.z);if(nextY!==null)fall.drop+=Math.max(0,groundY-nextY);fall
 speed=Math.hypot(fall.vx,fall.vz);const nowSteep=slope(p.x,p.z);
 if(fall.t-(fall.mt||0)>1){if(fall.mx!==undefined&&Math.hypot(p.x-fall.mx,p.z-fall.mz)<.6)scramble=2.5;fall.mx=p.x;fall.mz=p.z;fall.mt=fall.t}
 
-if(scramble>0||fall.t>.4&&nowSteep<=1&&speed<.6){const drop=fall.drop;fall=null;note=drop>.5?'You slid '+Math.round(drop)+' m and came to a stop':'You regained your footing'}}
+if(scramble>0||fall.t>.4&&nowSteep<=1&&speed<.6){const drop=fall.drop;fall=null;if(drop>1){stats.slides++;stats.longSlide=Math.max(stats.longSlide,drop)}note=drop>.5?'You slid '+Math.round(drop)+' m and came to a stop':'You regained your footing'}}
 else if(stick||keys.size||Math.hypot(moveVx,moveVz)>.02||wind){const key=(a,b)=>keys.has(a)||keys.has(b)?1:0,fast=sprint||!!key('ShiftLeft','ShiftRight');
 const f=stick?-stick.dy:key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),s=stick?stick.dx:key('KeyD','ArrowRight')-key('KeyA','ArrowLeft'),ix=-Math.sin(yaw)*f+Math.cos(yaw)*s,iz=-Math.cos(yaw)*f-Math.sin(yaw)*s,input=Math.hypot(ix,iz),top=(fast?5:3)*(testSpeed?10:1);let targetX=input>.1?ix/input*Math.min(1,input)*top:0,targetZ=input>.1?iz/input*Math.min(1,input)*top:0;if(wind){targetX+=wind.x;targetZ+=wind.z}const change=Math.hypot(targetX-moveVx,targetZ-moveVz),maxChange=(input>.1?5.5:9)*dt;
 if(change>maxChange){moveVx+=(targetX-moveVx)*maxChange/change;moveVz+=(targetZ-moveVz)*maxChange/change}else{moveVx=targetX;moveVz=targetZ}
@@ -362,6 +388,7 @@ cam.position.set(p.x+Math.sin(followYaw)*4.5*fallCam,Y+1.75+jumpHeight+Math.sin(
 if(fallCam>.001){const first=cam.quaternion.clone();cam.lookAt(p.x,Y+1.05,p.z);const follow=cam.quaternion.clone();cam.quaternion.copy(first.slerp(follow,fallCam))}
 here=[...peaks.values()].find(s=>s.mesh&&Math.hypot(s.x-p.x,s.z-p.z)<8)||null;$('sign').hidden=!here;
 let next='';if(p.route.length){const[tx,tz]=local(...p.route[0]),d=Math.hypot(tx-p.x,tz-p.z);if(d<25)p.route.shift();else{const a=Math.atan2(-(tx-p.x),-(tz-p.z))-yaw,i=(Math.round(a/(Math.PI/4))%8+8)%8;next=`\nNext point ${['↑','↖','←','↙','↓','↘','→','↗'][i]} ${Math.round(d)} m`}}
+track(dt,Y,onScree);
 $('hud').textContent=`Health ${health}%\nElevation ${Math.round(Y)} m\nWeather: ${weather.kind==='clear'?'Clear':weather.kind==='wind'?'Windy':weather.kind==='fog'?'Fog':'Thunderstorm'}${lightning.alert>0?'\nLightning nearby!':''}${onScree?'\nScree':''}${next}${brush(p.x,p.z,Y)?'\nThick brush':''}${here?'\n'+here.name:''}${note?'\n'+note:''}`+(PC?'\n\nClick to look. WASD walk, Shift sprint, Space jump, E summit log, Esc frees the mouse':'');
 ren.clear();cam.near=5;cam.updateProjectionMatrix();ren.render(far,cam);ren.clearDepth();cam.near=.2;cam.updateProjectionMatrix();ren.render(near,cam);
 if(now-savedAt>5000){savedAt=now;keep()}}
