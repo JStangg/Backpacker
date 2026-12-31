@@ -65,8 +65,8 @@ map.on('click',async e=>{if(busy)return;const{lat,lng}=e.latlng;
 if(start){route.push([lat,lng]);return redraw()}
 if(map.getZoom()<13){map.setView(e.latlng,13);return}
 busy=true;say('Looking for a road…');
-try{let nearest=null;for(const radius of[250,500,1000,2000]){const ways=await osm(`way[highway](around:${radius},${lat},${lng});out geom;`);nearest=nearestRoadPoint(ways,lat,lng);if(nearest&&nearest.distance<=radius)break}if(nearest&&nearest.distance>2000)nearest=null;
-if(!nearest)say('No suitable road within 2 km. Try another map location.');else{const best=nearest.point;start=best;route=[];mark.push(L.circleMarker(best,{radius:8,color:'#c0392b'}).addTo(map));map.panTo(best);setOrigin(...best);redraw();
+try{let nearest=null;for(const radius of[250,500,1000,2000,5000,10000]){const ways=await osm(`way[highway](around:${radius},${lat},${lng});out geom;`);nearest=nearestRoadPoint(ways,lat,lng);if(nearest&&nearest.distance<=radius)break}if(nearest&&nearest.distance>10000)nearest=null;
+if(!nearest)say('No suitable road within 10 km. Try another map location.');else{const best=nearest.point;start=best;route=[];mark.push(L.circleMarker(best,{radius:8,color:'#c0392b'}).addTo(map));map.panTo(best);setOrigin(...best);redraw();
 osm(`node[natural=peak](around:12000,${best[0]},${best[1]});out;`).then(p=>p.forEach(n=>mark.push(L.circleMarker([n.lat,n.lon],{radius:5,color:'#1c2b24'}).bindTooltip(esc(n.tags.name||'Unnamed summit')).on('click',()=>{route.push([n.lat,n.lon]);redraw()}).addTo(map)))).catch(()=>{})}}
 catch(err){say('The road service didn’t answer. Wait a moment and tap again.')}busy=false});
 let est=0;
