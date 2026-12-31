@@ -63,7 +63,16 @@ let start=null,route=[],line=null,mark=[],busy=false;
 const topoAttr='Map data © OpenStreetMap contributors, SRTM | Map style © OpenTopoMap (CC-BY-SA)';
 function mapBases(target){const street=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}),topo=L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,subdomains:'abc',attribution:topoAttr});street.addTo(target);return{'Street':street,'Topographic':topo}}
 const map=L.map('map').setView([45,-110],4);
-L.control.layers(mapBases(map),null,{collapsed:true}).addTo(map);
+const ultraLayer=L.layerGroup().addTo(map);
+L.control.layers(mapBases(map),{'North American ultra-prominent peaks (≥1,500 m)':ultraLayer},{collapsed:true}).addTo(map);
+function drawUltraPeaks(rows){ultraLayer.clearLayers();const seen=new Set();for(const peak of rows){const lat=Number(peak.lat),lon=Number(peak.lon),prominence=Number(peak.prominence);if(seen.has(peak.id)||!Number.isFinite(lat)||!Number.isFinite(lon)||!Number.isFinite(prominence)||prominence<1500)continue;seen.add(peak.id);
+L.circleMarker([lat,lon],{radius:5,color:'#593d0b',weight:1,fillColor:'#f2b632',fillOpacity:.95}).bindPopup(`<b>${esc(peak.name)}</b><br>Prominence: ${Math.round(prominence)} m<br><a href="https://www.wikidata.org/wiki/${encodeURIComponent(peak.id)}" target="_blank" rel="noopener">Wikidata</a>`).addTo(ultraLayer)}}
+async function loadUltraPeaks(){const cached=read('pbw_ultra_na',null),fresh=cached&&Date.now()-cached.at<30*86400000;if(fresh){drawUltraPeaks(cached.rows);return}
+const query='SELECT ?peak ?peakLabel ?lat ?lon ?prominence WHERE {?peak wdt:P2660 ?prominence; wdt:P625 ?coord; wdt:P17/wdt:P30 wd:Q49. BIND(geof:latitude(?coord) AS ?lat) BIND(geof:longitude(?coord) AS ?lon) FILTER(?prominence >= 1500) SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }}';
+try{const url='https://query.wikidata.org/sparql?'+new URLSearchParams({query,format:'json'}),res=await fetch(url,{headers:{Accept:'application/sparql-results+json'}});if(!res.ok)throw new Error(`Wikidata returned ${res.status}`);
+const json=await res.json(),rows=json.results.bindings.map(r=>({id:r.peak.value.split('/').pop(),name:r.peakLabel.value,lat:r.lat.value,lon:r.lon.value,prominence:r.prominence.value}));drawUltraPeaks(rows);write('pbw_ultra_na',{at:Date.now(),rows})}
+catch(err){if(fresh===false&&cached?.rows?.length)drawUltraPeaks(cached.rows);else{say('Ultra-prominent peak markers could not be loaded. Check your connection and reload.');console.error('Unable to load North American ultra-prominent peaks:',err)}}}
+loadUltraPeaks();
 let minimap=null,playerDot=null,miniAt=null;
 function initMinimap(){if(minimap)return;minimap=L.map('minimap',{zoomControl:true,zoomSnap:1,zoomDelta:1,minZoom:12,maxZoom:18,dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false}).setView([45,-110],15);
 L.control.layers(mapBases(minimap),null,{collapsed:true,position:'bottomright'}).addTo(minimap);playerDot=L.circleMarker([45,-110],{radius:5,color:'#fff',weight:2,fillColor:'#1976d2',fillOpacity:1}).addTo(minimap)}
