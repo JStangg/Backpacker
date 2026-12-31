@@ -90,11 +90,11 @@ if(saved){const b=document.createElement('button');b.textContent='Resume last hi
 // ---------- the 3D world ----------
 let ren,cam,near,far,man,legs,p=null,yaw=0,pitch=0,chunks,peaks,roads,waters,fetched,farAt,sprint=false,testSpeed=false,fall=null,note='',phase=0;
 const bands=new THREE.DataTexture(new Uint8Array([140,200,255]),3,1,THREE.LuminanceFormat);bands.needsUpdate=true;
-const toon=o=>new THREE.MeshToonMaterial(Object.assign({gradientMap:bands},o));
-const ground=toon({vertexColors:true}),rockM=toon({color:0x9a958c}),leafM=toon({color:0x5c9e39}),rockG=new THREE.IcosahedronGeometry(1,0),treeG=new THREE.ConeGeometry(2,7,8).translate(0,3.5,0);
-const waterM=new THREE.MeshBasicMaterial({color:0x3b9db8,transparent:true,opacity:.84,side:THREE.DoubleSide,depthWrite:false});
-const bridgeDeckM=new THREE.MeshBasicMaterial({color:0x77746d,side:THREE.DoubleSide}),bridgeRailM=new THREE.MeshBasicMaterial({color:0x554f43}),bridgeBeamG=new THREE.CylinderGeometry(.07,.07,1,6);
-const bookCoverM=new THREE.MeshToonMaterial({color:0x6b3928}),bookPageM=new THREE.MeshToonMaterial({color:0xe9dfbd});
+const toon=o=>new THREE.MeshToonMaterial(Object.assign({gradientMap:bands,fog:false},o));
+const ground=toon({vertexColors:true,fog:true}),rockM=toon({color:0x9a958c}),leafM=toon({color:0x5c9e39}),rockG=new THREE.IcosahedronGeometry(1,0),treeG=new THREE.ConeGeometry(2,7,8).translate(0,3.5,0);
+const waterM=new THREE.MeshBasicMaterial({color:0x3b9db8,transparent:true,opacity:.84,side:THREE.DoubleSide,depthWrite:false,fog:false});
+const bridgeDeckM=new THREE.MeshBasicMaterial({color:0x77746d,side:THREE.DoubleSide,fog:false}),bridgeRailM=new THREE.MeshBasicMaterial({color:0x554f43,fog:false}),bridgeBeamG=new THREE.CylinderGeometry(.07,.07,1,6);
+const bookCoverM=new THREE.MeshToonMaterial({color:0x6b3928,fog:false}),bookPageM=new THREE.MeshToonMaterial({color:0xe9dfbd,fog:false});
 function colour(x,z,h){const s=Math.hypot(H(x+4,z)-h,H(x,z+4)-h)/4||0,n=noise(x/90,z/90),snow=5000-Math.max(0,Math.abs(O.lat)-25)*90;
 return h<=0?0x3fb0d4:s>1.2?0x6e5c52:s>.85?0xa0907c:brush(x,z,h)?0x55702c:h+n*200>snow?0xf4f9ff:h+n*200>snow-800?(n>.5?0xc2b394:0xa0a58c):density(x,z,h)>.15?0x66803a:n>.55?0x7ab23c:0x8cc63f}
 function terrain(x0,z0,w,n){const g=new THREE.PlaneGeometry(w,w,n,n).rotateX(-Math.PI/2).translate(x0+w/2,0,z0+w/2),q=g.attributes.position,c=[];let ok=true;
@@ -202,7 +202,7 @@ function place(){for(const r of roads.values()){if(r.mesh||!r.pts.some(q=>Math.h
 const v=[],w=r.drive?3:.8;let ok=true;
 for(let i=1;i<r.pts.length;i++){const[ax,az]=r.pts[i-1],[bx,bz]=r.pts[i],l=Math.hypot(bx-ax,bz-az)||1,ox=-(bz-az)/l*w,oz=(bx-ax)/l*w,n=Math.ceil(l/6);
 for(let k=0;k<n;k++){const e=[k/n,(k+1)/n].map(t=>[ax+(bx-ax)*t,az+(bz-az)*t]).flatMap(([x,z])=>[1,-1].map(s=>{const h=H(x+ox*s,z+oz*s);if(h===null)ok=false;return[x+ox*s,h+.2,z+oz*s]}));v.push(...e[0],...e[2],...e[1],...e[1],...e[2],...e[3])}}
-if(!ok)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();r.mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:r.drive?0x6d6a66:0xd8b577,side:THREE.DoubleSide}));near.add(r.mesh)}
+if(!ok)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();r.mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:r.drive?0x6d6a66:0xd8b577,side:THREE.DoubleSide,fog:false}));near.add(r.mesh)}
 for(const w of waters.values()){if(w.mesh||Math.hypot(w.x-p.x,w.z-p.z)>5000)continue;const heights=[];let ready=true;
 for(const r of w.rings){if(r.role==='inner')continue;const step=Math.max(1,Math.floor(r.pts.length/12));for(let i=0;i<r.pts.length;i+=step){const h=H(...r.pts[i]);if(h===null){ready=false;break}heights.push(h)}if(!ready)break}if(!ready||!heights.length)continue;
 heights.sort((a,b)=>a-b);const group=new THREE.Group(),level=heights[heights.length>>1]+.5;w.level=level;
