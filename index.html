@@ -78,10 +78,11 @@ $('reset').onclick=()=>{start=null;route=[];est++;line.remove();mark.forEach(m=>
 const saved=read('pbw_save',null);
 if(saved){const b=document.createElement('button');b.textContent='Resume last hike';b.onclick=()=>begin(saved);$('q').parentNode.append(b)}
 // ---------- the 3D world ----------
-let ren,cam,near,far,man,legs,p=null,yaw=0,pitch=0,chunks,peaks,roads,fetched,farAt,sprint=false,fall=null,note='',phase=0;
+let ren,cam,near,far,man,legs,p=null,yaw=0,pitch=0,chunks,peaks,roads,waters,fetched,farAt,sprint=false,fall=null,note='',phase=0;
 const bands=new THREE.DataTexture(new Uint8Array([140,200,255]),3,1,THREE.LuminanceFormat);bands.needsUpdate=true;
 const toon=o=>new THREE.MeshToonMaterial(Object.assign({gradientMap:bands},o));
 const ground=toon({vertexColors:true}),rockM=toon({color:0x9a958c}),leafM=toon({color:0x5c9e39}),rockG=new THREE.IcosahedronGeometry(1,0),treeG=new THREE.ConeGeometry(2,7,8).translate(0,3.5,0);
+const waterM=new THREE.MeshBasicMaterial({color:0x3b9db8,transparent:true,opacity:.84,side:THREE.DoubleSide,depthWrite:false});
 function colour(x,z,h){const s=Math.hypot(H(x+4,z)-h,H(x,z+4)-h)/4||0,n=noise(x/90,z/90),snow=5000-Math.max(0,Math.abs(O.lat)-25)*90;
 return h<=0?0x3fb0d4:s>1.2?0x6e5c52:s>.85?0xa0907c:brush(x,z,h)?0x55702c:h+n*200>snow?0xf4f9ff:h+n*200>snow-800?(n>.5?0xc2b394:0xa0a58c):density(x,z,h)>.15?0x66803a:n>.55?0x7ab23c:0x8cc63f}
 function terrain(x0,z0,w,n){const g=new THREE.PlaneGeometry(w,w,n,n).rotateX(-Math.PI/2).translate(x0+w/2,0,z0+w/2),q=g.attributes.position,c=[];let ok=true;
@@ -151,17 +152,28 @@ c.t-=dt;const scared=d<k.flee;if(scared)c.a=Math.atan2(dz,dx);else if(c.t<0){c.t
 const v=scared?k.run:c.still?0:k.v;const nx=c.x+Math.cos(c.a)*v*dt,nz=c.z+Math.sin(c.a)*v*dt,h=H(nx,nz);if(h===null)continue;c.x=nx;c.z=nz;
 const hop=c.type!=='deer'&&v?Math.abs(Math.sin(t*9+c.a))*.25:0;c.g.position.set(c.x,c.type==='bird'?h+14+Math.sin(t+c.a)*3:h+hop,c.z);c.g.rotation.y=Math.atan2(-Math.cos(c.a),-Math.sin(c.a));
 if(c.wings)c.wings.forEach((w,i)=>w.rotation.z=(i?1:-1)*Math.sin(t*9+c.a)*.6)}}
+function waterRings(e){const raw=e.type==='way'?[{role:'outer',geometry:e.geometry}]: (e.members||[]).filter(m=>m.type==='way'&&m.geometry);
+return raw.map(m=>({role:m.role||'outer',pts:m.geometry.map(g=>local(g.lat,g.lon))})).filter(r=>r.pts.length>=4&&Math.hypot(r.pts[0][0]-r.pts[r.pts.length-1][0],r.pts[0][1]-r.pts[r.pts.length-1][1])<.1)}
+function containsPoint([x,z],ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const[a,b]=ring[i],[c,d]=ring[j];if((b>z)!==(d>z)&&x<(c-a)*(z-b)/(d-b)+a)inside=!inside}return inside}
 async function features(){const at=[p.x,p.z];fetched=at;const[lat,lon]=geo(...at);
-try{const els=await osm(`(node[natural=peak](around:8000,${lat},${lon});way[highway](around:2500,${lat},${lon}););out geom;`);
+try{const els=await osm(`(node[natural=peak](around:8000,${lat},${lon});way[highway](around:2500,${lat},${lon});way[natural=water](around:8000,${lat},${lon});way[waterway=riverbank](around:8000,${lat},${lon});way[landuse=reservoir](around:8000,${lat},${lon});relation[natural=water](around:8000,${lat},${lon});relation[waterway=riverbank](around:8000,${lat},${lon});relation[landuse=reservoir](around:8000,${lat},${lon}););out geom;`);
 for(const e of els){if(e.type==='node'){if(!peaks.has(e.id)){const[x,z]=local(e.lat,e.lon);peaks.set(e.id,{id:e.id,name:e.tags.name||'Unnamed summit',x,z,mesh:null})}}
+else if(e.tags.natural==='water'||e.tags.waterway==='riverbank'||e.tags.landuse==='reservoir'){if(!waters.has(e.id)){const rings=waterRings(e),outer=rings.filter(r=>r.role!=='inner'),pts=outer.flatMap(r=>r.pts);if(pts.length){const x=pts.reduce((s,q)=>s+q[0],0)/pts.length,z=pts.reduce((s,q)=>s+q[1],0)/pts.length;waters.set(e.id,{rings,x,z,mesh:null})}}}
 else if(!roads.has(e.id)){roads.set(e.id,{pts:e.geometry.map(g=>local(g.lat,g.lon)),drive:DRIVE.test(e.tags.highway),mesh:null})}}
 chunks.forEach(drop);chunks.clear();n=0}
-catch(err){note='Roads and summits didn’t load, retrying';setTimeout(()=>{if(fetched===at)fetched=null},15000)}}
+catch(err){note='Map features didn’t load, retrying';setTimeout(()=>{if(fetched===at)fetched=null},15000)}}
 function place(){for(const r of roads.values()){if(r.mesh||!r.pts.some(q=>Math.hypot(q[0]-p.x,q[1]-p.z)<600))continue;
 const v=[],w=r.drive?3:.8;let ok=true;
 for(let i=1;i<r.pts.length;i++){const[ax,az]=r.pts[i-1],[bx,bz]=r.pts[i],l=Math.hypot(bx-ax,bz-az)||1,ox=-(bz-az)/l*w,oz=(bx-ax)/l*w,n=Math.ceil(l/6);
 for(let k=0;k<n;k++){const e=[k/n,(k+1)/n].map(t=>[ax+(bx-ax)*t,az+(bz-az)*t]).flatMap(([x,z])=>[1,-1].map(s=>{const h=H(x+ox*s,z+oz*s);if(h===null)ok=false;return[x+ox*s,h+.2,z+oz*s]}));v.push(...e[0],...e[2],...e[1],...e[1],...e[2],...e[3])}}
 if(!ok)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();r.mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:r.drive?0x6d6a66:0xd8b577,side:THREE.DoubleSide}));near.add(r.mesh)}
+for(const w of waters.values()){if(w.mesh||Math.hypot(w.x-p.x,w.z-p.z)>5000)continue;const heights=[];let ready=true;
+for(const r of w.rings){if(r.role==='inner')continue;const step=Math.max(1,Math.floor(r.pts.length/12));for(let i=0;i<r.pts.length;i+=step){const h=H(...r.pts[i]);if(h===null){ready=false;break}heights.push(h)}if(!ready)break}if(!ready||!heights.length)continue;
+heights.sort((a,b)=>a-b);const group=new THREE.Group(),level=heights[heights.length>>1]+.5;
+for(const r of w.rings){if(r.role==='inner')continue;const shape=new THREE.Shape();shape.moveTo(...r.pts[0]);for(let i=1;i<r.pts.length;i++)shape.lineTo(...r.pts[i]);shape.closePath();
+for(const hole of w.rings)if(hole.role==='inner'&&containsPoint(hole.pts[0],r.pts)){const path=new THREE.Path();path.moveTo(...hole.pts[0]);for(let i=1;i<hole.pts.length;i++)path.lineTo(...hole.pts[i]);path.closePath();shape.holes.push(path)}
+const g=new THREE.ShapeGeometry(shape);g.rotateX(Math.PI/2);group.add(new THREE.Mesh(g,waterM))}
+group.position.y=level;near.add(group);w.mesh=group}
 for(const s of peaks.values()){if(s.mesh||Math.hypot(s.x-p.x,s.z-p.z)>700)continue;
 let top=H(s.x,s.z);if(top===null)continue;let bx=s.x,bz=s.z;for(let a=-40;a<=40;a+=8)for(let b=-40;b<=40;b+=8){const h=H(s.x+a,s.z+b);if(h>top){top=h;bx=s.x+a;bz=s.z+b}}
 s.x=bx;s.z=bz;s.mesh=new THREE.Group();let y=0;[1.1,.9,.75,.6,.45,.32].forEach((r,i)=>{const m=new THREE.Mesh(rockG,rockM);m.scale.set(r,r*.55,r);m.position.y=y+=r*.6;m.rotation.y=i*2;s.mesh.add(m)});s.mesh.position.set(bx,top,bz);near.add(s.mesh)}}
@@ -172,7 +184,7 @@ near=new THREE.Scene();far=new THREE.Scene();far.background=new THREE.Color(0xbf
 for(const sc of[near,far]){sc.add(new THREE.HemisphereLight(0xcfe8ff,0x7f9150,.65));const l=new THREE.DirectionalLight(0xffe6a8,.7);l.position.set(1,.8,.4);sc.add(l)}
 spawn();
 thick=new THREE.InstancedMesh(shrubG,treeM,800);dirt=new THREE.InstancedMesh(dirtG,dirtM,200);for(const m of[thick,dirt]){m.count=0;m.frustumCulled=false;near.add(m)}patchAt=null;
-chunks=new Map();peaks=new Map();roads=new Map();fetched=farAt=null;fall=null;note='Loading terrain…';
+chunks=new Map();peaks=new Map();roads=new Map();waters=new Map();fetched=farAt=null;fall=null;note='Loading terrain…';
 if(p.route[0]){const[x,z]=local(...p.route[0]);yaw=Math.atan2(p.x-x,p.z-z)}}
 let stick=null,look=null;
 function controls(){const c=ren.domElement;
