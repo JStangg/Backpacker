@@ -219,7 +219,7 @@ s.mesh.position.set(bx,top,bz);near.add(s.mesh)}}
 function begin(s){$('plan').hidden=true;$('hud').hidden=$('acts').hidden=false;$('minimap').hidden=false;initMinimap();$('run').hidden=PC;testSpeed=false;$('speed').textContent='10x speed: Off';$('speed').setAttribute('aria-pressed','false');setOrigin(s.lat,s.lon);p={...s,route:s.route.slice()};miniAt=null;updateMinimap();requestAnimationFrame(()=>minimap.invalidateSize());
 if(!ren){ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,PC?2:1.5));ren.autoClear=false;ren.domElement.className='game';document.body.prepend(ren.domElement);cam=new THREE.PerspectiveCamera(70,1,1,30000);controls();requestAnimationFrame(loop)}
 ren.domElement.hidden=false;ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();
-near=new THREE.Scene();far=new THREE.Scene();far.background=new THREE.Color(0xbfe0ee);near.fog=new THREE.Fog(0xbfe0ee,PC?160:110,PC?1200:950);far.fog=new THREE.Fog(0xbfe0ee,1000,16500);
+near=new THREE.Scene();far=new THREE.Scene();far.background=new THREE.Color(0xbfe0ee);near.fog=null;far.fog=new THREE.Fog(0xbfe0ee,9000,23000);
 for(const sc of[near,far]){sc.add(new THREE.HemisphereLight(0xcfe8ff,0x7f9150,.65));const l=new THREE.DirectionalLight(0xffe6a8,.7);l.position.set(1,.8,.4);sc.add(l)}
 spawn();
 thick=new THREE.InstancedMesh(shrubG,treeM,800);dirt=new THREE.InstancedMesh(dirtG,dirtM,200);for(const m of[thick,dirt]){m.count=0;m.frustumCulled=false;near.add(m)}patchAt=null;
