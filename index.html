@@ -35,7 +35,7 @@ input[type=range]{width:100%;border:0}
 <script>
 const $=id=>document.getElementById(id),Z=13,CH=128;
 // PC is the main target: longer views there, touch still works for testing
-const PC=matchMedia('(pointer:fine)').matches,RAD=PC?6:5,TREES=PC?4:3,keys=new Set();
+const PC=matchMedia('(pointer:fine)').matches,RAD=PC?8:5,TREES=RAD,FULL=PC?3:2,MID=PC?3000:1500,BIG=512,keys=new Set();
 const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 // ---------- elevation, streamed tile by tile ----------
@@ -154,28 +154,42 @@ if(far>14||segs.some(([q,w])=>segDist(x,z,...q)<w+.6))continue;
 if(t<.018){if(t<.009&&d<200){o.position.y+=.22;o.scale.setScalar(1);o.updateMatrix();dirt.setMatrixAt(d++,o.matrix)}continue}
 if(far>.8&&n<800){o.updateMatrix();thick.setMatrixAt(n++,o.matrix)}}
 thick.count=n;dirt.count=d;thick.instanceMatrix.needsUpdate=dirt.instanceMatrix.needsUpdate=true}
-function chunk(i,j){const m=terrain(i*CH,j*CH,CH,32);if(!m)return null;
+const farPineG=merge([[cyl(.3,.45,9),0x6b4a31,4],[cone(3.2,13),0x397a42,11]]),farLeafG=merge([[cyl(.35,.5,9),0x7a5a3c,4],[new THREE.IcosahedronGeometry(3.4,0),0x5ea040,11.5]]),farBushG=merge([[new THREE.IcosahedronGeometry(.9,0),0x5d8c32,1.1]]);
+let mid,mids;
+function chunk(i,j,lo){const m=terrain(i*CH,j*CH,CH,lo?12:32);if(!m)return null;m.userData.lo=lo;
 const segs=[];for(const r of roads.values())for(let k=1;k<r.pts.length;k++){const[ax,az]=r.pts[k-1],[bx,bz]=r.pts[k];if(Math.max(ax,bx)>i*CH-9&&Math.min(ax,bx)<(i+1)*CH+9&&Math.max(az,bz)>j*CH-9&&Math.min(az,bz)<(j+1)*CH+9)segs.push([ax,az,bx,bz,r.drive?6:2])}
 const clear=(x,z,pad)=>!segs.some(q=>segDist(x,z,...q)<q[4]+pad);
 const o=new THREE.Object3D(),make=(g,mat,max)=>{const im=new THREE.InstancedMesh(g,mat,max);im.count=0;im.frustumCulled=false;m.add(im);return im},put=im=>{o.updateMatrix();im.setMatrixAt(im.count++,o.matrix)};
-const pines=make(pineG,treeM,324),leaves=make(leafG,treeM,324),logs=make(logG,logM,30),rocks=make(rockG,rockM,3600),obs=m.userData.obs=[],pushables=m.userData.pushables=[];
+const pines=make(lo?farPineG:pineG,treeM,324),leaves=make(lo?farLeafG:leafG,treeM,324),logs=make(logG,logM,30),rocks=make(rockG,rockM,3600),obs=m.userData.obs=[],pushables=m.userData.pushables=[];
 for(let k=0;k<324;k++){const x=(i+((k%18)+hash(i*31+k,j))/18)*CH,z=(j+(Math.floor(k/18)+hash(j*29+k,i))/18)*CH,h=H(x,z),d=density(x,z,h);
 if(hash(k+i*3,j*7)>d*(.35+noise(x/35,z/35))||!clear(x,z,2))continue;const sc=.75+hash(k,i+j)*.6;o.position.set(x,h-.3,z);o.rotation.set(0,k,0);o.scale.setScalar(sc);
-put(noise(x/130+9,z/130)>.52?leaves:pines);obs.push([x,z,0,0,.55*sc])}
-for(let k=0;k<30;k++){const x=(i+hash(i*11+k,j+3))*CH,z=(j+hash(j*17+k,i+5))*CH,h=H(x,z);if(density(x,z,h)<hash(k,i*j)+.05||!clear(x,z,4))continue;
+put(noise(x/130+9,z/130)>.52?leaves:pines);if(!lo)obs.push([x,z,0,0,.55*sc])}
+for(let k=0;k<(lo?0:30);k++){const x=(i+hash(i*11+k,j+3))*CH,z=(j+hash(j*17+k,i+5))*CH,h=H(x,z);if(density(x,z,h)<hash(k,i*j)+.05||!clear(x,z,4))continue;
 const a=hash(k,j)*6.3,hx=Math.cos(a)*3.5,hz=-Math.sin(a)*3.5;o.position.set(x,h+.35,z);o.scale.setScalar(1);o.rotation.set(0,a,Math.atan2(H(x+hx,z+hz)-H(x-hx,z-hz),7),'YZX');put(logs);obs.push([x,z,hx,hz,.7])}
 for(let k=0;k<70;k++){const x=(i+hash(i*5+k,j*9))*CH,z=(j+hash(j*3+k,i*13))*CH,h=H(x,z);if(h<=0||brush(x,z,h)||!clear(x,z,2))continue;const r=.15+hash(k,i-j)**4*2.2;o.position.set(x,h+r*.2,z);o.rotation.set(k,k*2,0);o.scale.set(r,r*.7,r);
-if(r>1.2){const mesh=new THREE.Mesh(rockG,rockM);mesh.position.copy(o.position);mesh.rotation.copy(o.rotation);mesh.scale.copy(o.scale);mesh.userData.dynamicRock=true;m.add(mesh);const hit=[x,z,0,0,r*.85];pushables.push({mesh,x,z,radius:r*.85,vx:0,vz:0,push:0,contact:false,hit});obs.push(hit)}else put(rocks)}
-for(let k=0;k<3500;k++){const x=(i+hash(i*19+k,j*23))*CH,z=(j+hash(j*13+k,i*29))*CH,h=H(x,z);if(h===null||!scree(x,z,h)||!clear(x,z,1))continue;
+if(lo&&r<=1.2)continue;
+if(r>1.2&&!lo){const mesh=new THREE.Mesh(rockG,rockM);mesh.position.copy(o.position);mesh.rotation.copy(o.rotation);mesh.scale.copy(o.scale);mesh.userData.dynamicRock=true;m.add(mesh);const hit=[x,z,0,0,r*.85];pushables.push({mesh,x,z,radius:r*.85,vx:0,vz:0,push:0,contact:false,hit});obs.push(hit)}else put(rocks)}
+for(let k=0;k<(lo?0:3500);k++){const x=(i+hash(i*19+k,j*23))*CH,z=(j+hash(j*13+k,i*29))*CH,h=H(x,z);if(h===null||!scree(x,z,h)||!clear(x,z,1))continue;
 const r=.1+hash(k+i,j-i)*.23;o.position.set(x,h+r*.65,z);o.rotation.set(hash(k,j)*6,hash(j,k)*6,hash(i,k)*.8);o.scale.set(r,r*(.65+hash(i,k)*.35),r*(.7+hash(j,k)*.3));put(rocks)}
-const shrubs=make(shrubG,farShrubM,576);
+const shrubs=make(lo?farBushG:shrubG,farShrubM,576);
 for(let a=Math.ceil(i*CH/GAP);a<(i+1)*CH/GAP;a+=5)for(let b=Math.ceil(j*CH/GAP);b<(j+1)*CH/GAP;b+=5){const t=shrubAt(a,b,o);if(t>.045&&shrubs.count<576&&clear(o.position.x,o.position.z,1)){o.scale.multiplyScalar(1.4);put(shrubs)}}
 m.userData.trees=[pines,leaves,logs,shrubs];return m}
 const drop=m=>{near.remove(m);m.geometry.dispose();m.children.forEach(c=>{if(c.userData.dynamicRock)c.geometry.dispose();else c.dispose&&c.dispose()})};
-function stream(limit){const ci=Math.floor(p.x/CH),cj=Math.floor(p.z/CH);
-for(const[k,m]of chunks){const[i,j]=k.split(',');if(Math.abs(i-ci)>RAD||Math.abs(j-cj)>RAD){drop(m);chunks.delete(k)}else m.userData.trees.forEach(t=>t.visible=Math.abs(i-ci)<=TREES&&Math.abs(j-cj)<=TREES)}
+function midTile(i,j){const m=terrain(i*BIG,j*BIG,BIG,24);if(!m)return null;
+const o=new THREE.Object3D(),rocks=new THREE.InstancedMesh(rockG,rockM,400);rocks.count=0;rocks.frustumCulled=false;m.add(rocks);
+// same boulders the close-up chunks place, so they stay put as you approach
+for(let a=i*4;a<i*4+4;a++)for(let b=j*4;b<j*4+4;b++)for(let k=0;k<70;k++){const r=.15+hash(k,a-b)**4*2.2;if(r<=1.2||rocks.count>=400)continue;const x=(a+hash(a*5+k,b*9))*CH,z=(b+hash(b*3+k,a*13))*CH,h=H(x,z);if(h===null||h<=0||brush(x,z,h))continue;o.position.set(x,h+r*.2,z);o.rotation.set(k,k*2,0);o.scale.set(r,r*.7,r);o.updateMatrix();rocks.setMatrixAt(rocks.count++,o.matrix)}
+return m}
+function streamMid(){const ci=Math.floor(p.x/BIG),cj=Math.floor(p.z/BIG),R=Math.ceil(MID/BIG),dist=(i,j)=>Math.hypot((i+.5)*BIG-p.x,(j+.5)*BIG-p.z);
+for(const[k,m]of mids){const[i,j]=k.split(',').map(Number);if(dist(i,j)>MID+BIG){mid.remove(m);m.geometry.dispose();m.children.forEach(c=>c.dispose&&c.dispose());mids.delete(k)}}
+for(let r=0;r<=R;r++)for(let i=ci-r;i<=ci+r;i++)for(let j=cj-r;j<=cj+r;j++){const k=i+','+j;if(mids.has(k)||dist(i,j)>MID+BIG/2)continue;const m=midTile(i,j);if(m){mids.set(k,m);mid.add(m);return}}}
+// builds for a few milliseconds at a time, nearest first
+function stream(budget){const ci=Math.floor(p.x/CH),cj=Math.floor(p.z/CH),t0=performance.now();
+for(const[k,m]of chunks){const[i,j]=k.split(',');if(Math.abs(i-ci)>RAD||Math.abs(j-cj)>RAD){drop(m);chunks.delete(k)}}
 if(!farAt||Math.hypot(p.x-farAt[0],p.z-farAt[1])>1500){const m=terrain(p.x-15000,p.z-15000,30000,384);if(m){if(far.userData.m){far.remove(far.userData.m);far.userData.m.geometry.dispose()}far.add(far.userData.m=m);farAt=[p.x,p.z]}}
-for(let r=0;r<=RAD;r++)for(let i=ci-r;i<=ci+r;i++)for(let j=cj-r;j<=cj+r;j++){const k=i+','+j;if(chunks.has(k))continue;const m=chunk(i,j);if(m){chunks.set(k,m);near.add(m);if(--limit<=0)return}}}
+for(let r=0;r<=RAD;r++)for(let i=ci-r;i<=ci+r;i++)for(let j=cj-r;j<=cj+r;j++){const k=i+','+j,old=chunks.get(k),d=Math.max(Math.abs(i-ci),Math.abs(j-cj));
+if(old&&!old.userData.stale&&!(old.userData.lo&&d<=FULL)&&!(!old.userData.lo&&d>FULL+1))continue;
+const m=chunk(i,j,d>FULL);if(m){if(old)drop(old);chunks.set(k,m);near.add(m);if(performance.now()-t0>budget)return}}}
 function obstaclesAt(x,z){const hits=[];for(let a=-1;a<2;a++)for(let b=-1;b<2;b++){const m=chunks.get((Math.floor(p.x/CH)+a)+','+(Math.floor(p.z/CH)+b));if(!m)continue;
 for(const[ox,oz,hx,hz,r]of m.userData.obs){const ax=ox-hx,az=oz-hz,bx=ox+hx,bz=oz+hz,dx=bx-ax,dz=bz-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1))),qx=ax+dx*t,qz=az+dz*t;if(Math.hypot(x-qx,z-qz)<r+.3)hits.push({ax,az,bx,bz,r})}}return hits}
 function obstacleDistance(x,z,h){const dx=h.bx-h.ax,dz=h.bz-h.az,t=Math.max(0,Math.min(1,((x-h.ax)*dx+(z-h.az)*dz)/(dx*dx+dz*dz||1)));return Math.hypot(x-h.ax-dx*t,z-h.az-dz*t)}
@@ -275,7 +289,7 @@ try{const els=await osm(`(node[natural=peak](around:8000,${lat},${lon});way[high
 for(const e of els){if(e.type==='node'){if(!peaks.has(e.id)){const[x,z]=local(e.lat,e.lon);peaks.set(e.id,{id:e.id,name:e.tags.name||'Unnamed summit',x,z,mesh:null})}}
 else if(e.tags.natural==='water'||e.tags.waterway==='riverbank'||e.tags.landuse==='reservoir'){if(!waters.has(e.id)){const rings=waterRings(e),outer=rings.filter(r=>r.role!=='inner'),pts=outer.flatMap(r=>r.pts);if(pts.length){const x=pts.reduce((s,q)=>s+q[0],0)/pts.length,z=pts.reduce((s,q)=>s+q[1],0)/pts.length,bounds=pts.reduce((b,q)=>[Math.min(b[0],q[0]),Math.max(b[1],q[0]),Math.min(b[2],q[1]),Math.max(b[3],q[1])],[Infinity,-Infinity,Infinity,-Infinity]);waters.set(e.id,{rings,x,z,minX:bounds[0],maxX:bounds[1],minZ:bounds[2],maxZ:bounds[3],mesh:null})}}}
 else if(!roads.has(e.id)){roads.set(e.id,{pts:e.geometry.map(g=>local(g.lat,g.lon)),drive:DRIVE.test(e.tags.highway),mesh:null,bridgeWaters:new Set()})}}
-chunks.forEach(drop);chunks.clear();n=0}
+chunks.forEach(m=>m.userData.stale=true)}
 catch(err){note='Map features didn’t load, retrying';setTimeout(()=>{if(fetched===at)fetched=null},15000)}}
 function place(){for(const r of roads.values()){if(r.mesh||!r.pts.some(q=>Math.hypot(q[0]-p.x,q[1]-p.z)<600))continue;
 const v=[],w=r.drive?3:.8;let ok=true;
@@ -298,8 +312,8 @@ s.mesh.position.set(bx,top,bz);near.add(s.mesh)}}
 function begin(s){$('plan').hidden=true;$('hud').hidden=$('acts').hidden=false;$('minimap').hidden=false;initMinimap();$('run').hidden=PC;testSpeed=false;$('speed').textContent='10x speed: Off';$('speed').setAttribute('aria-pressed','false');setOrigin(s.lat,s.lon);p={...s,route:s.route.slice()};miniAt=null;updateMinimap();requestAnimationFrame(()=>minimap.invalidateSize());
 if(!ren){ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,PC?2:1.5));ren.autoClear=false;ren.domElement.className='game';document.body.prepend(ren.domElement);cam=new THREE.PerspectiveCamera(70,1,1,30000);controls();requestAnimationFrame(loop)}
 ren.domElement.hidden=false;ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();
-near=new THREE.Scene();far=new THREE.Scene();far.background=new THREE.Color(0xbfe0ee);near.fog=null;far.fog=new THREE.Fog(0xbfe0ee,9000,23000);
-for(const sc of[near,far]){sc.add(new THREE.HemisphereLight(0xcfe8ff,0x7f9150,.65));const l=new THREE.DirectionalLight(0xffe6a8,.7);l.position.set(1,.8,.4);sc.add(l)}
+near=new THREE.Scene();far=new THREE.Scene();mid=new THREE.Scene();mids=new Map();far.background=new THREE.Color(0xbfe0ee);near.fog=null;far.fog=new THREE.Fog(0xbfe0ee,9000,23000);
+for(const sc of[near,mid,far]){sc.add(new THREE.HemisphereLight(0xcfe8ff,0x7f9150,.65));const l=new THREE.DirectionalLight(0xffe6a8,.7);l.position.set(1,.8,.4);sc.add(l)}
 man=new THREE.Group();const shirt=toon({color:0x496b57}),pants=toon({color:0x343d3a}),skin=toon({color:0xc79568}),part=(g,m,x,y,z)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);man.add(o)};
 part(new THREE.BoxGeometry(.52,.7,.3),shirt,0,1.05,0);part(new THREE.SphereGeometry(.19,8,6),skin,0,1.57,0);
 for(const side of[-1,1]){part(new THREE.BoxGeometry(.18,.62,.2),pants,side*.14,.38,0);part(new THREE.BoxGeometry(.15,.58,.16),shirt,side*.35,1.05,0)}
@@ -353,7 +367,9 @@ lightning.flash=Math.max(0,lightning.flash-dt);lightning.alert=Math.max(0,lightn
 const fx=$('weatherFx');fx.hidden=weather.kind==='clear'&&!lightning.flash;if(lightning.flash){fx.style.background='rgba(255,255,255,.82)';fx.style.opacity='1'}else if(weather.kind==='fog'){fx.style.background='linear-gradient(rgba(220,230,232,.55),rgba(205,218,221,.4))';fx.style.opacity='.85'}else if(weather.kind==='storm'){fx.style.background='linear-gradient(rgba(46,57,68,.42),rgba(66,72,78,.28))';fx.style.opacity='.8'}else{fx.style.background='';fx.style.opacity='0'}
 return weather.kind==='wind'?gust:weather.kind==='storm'?gust:null}
 function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;if(!p||!$('log').hidden||!$('journal').hidden)return;
-if(++n%4===0){stream(n<60?20:1);place()}
+if(++n%2===0){stream(n<60?60:6);if(n%8===0)streamMid();if(n%4===0)place()}
+// skip drawing distant chunks behind you
+for(const m of chunks.values())if(m.userData.lo){const b=m.userData.mid||(m.geometry.computeBoundingSphere(),m.userData.mid=m.geometry.boundingSphere.center);m.visible=-(b.x-p.x)*Math.sin(yaw)-(b.z-p.z)*Math.cos(yaw)>-200}
 if(!fetched||Math.hypot(p.x-fetched[0],p.z-fetched[1])>1500)features();
 const y=H(p.x,p.z);if(y===null){$('hud').textContent='Loading terrain…';return}updateMinimap();
 if(note==='Loading terrain…')note='';
@@ -390,6 +406,6 @@ here=[...peaks.values()].find(s=>s.mesh&&Math.hypot(s.x-p.x,s.z-p.z)<8)||null;$(
 let next='';if(p.route.length){const[tx,tz]=local(...p.route[0]),d=Math.hypot(tx-p.x,tz-p.z);if(d<25)p.route.shift();else{const a=Math.atan2(-(tx-p.x),-(tz-p.z))-yaw,i=(Math.round(a/(Math.PI/4))%8+8)%8;next=`\nNext point ${['↑','↖','←','↙','↓','↘','→','↗'][i]} ${Math.round(d)} m`}}
 track(dt,Y,onScree);
 $('hud').textContent=`Health ${health}%\nElevation ${Math.round(Y)} m\nWeather: ${weather.kind==='clear'?'Clear':weather.kind==='wind'?'Windy':weather.kind==='fog'?'Fog':'Thunderstorm'}${lightning.alert>0?'\nLightning nearby!':''}${onScree?'\nScree':''}${next}${brush(p.x,p.z,Y)?'\nThick brush':''}${here?'\n'+here.name:''}${note?'\n'+note:''}`+(PC?'\n\nClick to look. WASD walk, Shift sprint, Space jump, E summit log, Esc frees the mouse':'');
-ren.clear();cam.near=5;cam.updateProjectionMatrix();ren.render(far,cam);ren.clearDepth();cam.near=.2;cam.updateProjectionMatrix();ren.render(near,cam);
+ren.clear();cam.near=5;cam.updateProjectionMatrix();ren.render(far,cam);ren.clearDepth();cam.near=20;cam.updateProjectionMatrix();ren.render(mid,cam);ren.clearDepth();cam.near=.2;cam.updateProjectionMatrix();ren.render(near,cam);
 if(now-savedAt>5000){savedAt=now;keep()}}
 </script></body></html>
