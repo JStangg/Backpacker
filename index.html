@@ -147,7 +147,7 @@ m.userData.trees=[pines,leaves,logs,shrubs];return m}
 const drop=m=>{near.remove(m);m.geometry.dispose();m.children.forEach(c=>c.dispose&&c.dispose())};
 function stream(limit){const ci=Math.floor(p.x/CH),cj=Math.floor(p.z/CH);
 for(const[k,m]of chunks){const[i,j]=k.split(',');if(Math.abs(i-ci)>RAD||Math.abs(j-cj)>RAD){drop(m);chunks.delete(k)}else m.userData.trees.forEach(t=>t.visible=Math.abs(i-ci)<=TREES&&Math.abs(j-cj)<=TREES)}
-if(!farAt||Math.hypot(p.x-farAt[0],p.z-farAt[1])>1500){const m=terrain(p.x-5000,p.z-5000,10000,128);if(m){if(far.userData.m){far.remove(far.userData.m);far.userData.m.geometry.dispose()}far.add(far.userData.m=m);farAt=[p.x,p.z]}}
+if(!farAt||Math.hypot(p.x-farAt[0],p.z-farAt[1])>1500){const m=terrain(p.x-10000,p.z-10000,20000,256);if(m){if(far.userData.m){far.remove(far.userData.m);far.userData.m.geometry.dispose()}far.add(far.userData.m=m);farAt=[p.x,p.z]}}
 for(let r=0;r<=RAD;r++)for(let i=ci-r;i<=ci+r;i++)for(let j=cj-r;j<=cj+r;j++){const k=i+','+j;if(chunks.has(k))continue;const m=chunk(i,j);if(m){chunks.set(k,m);near.add(m);if(--limit<=0)return}}}
 function obstaclesAt(x,z){const hits=[];for(let a=-1;a<2;a++)for(let b=-1;b<2;b++){const m=chunks.get((Math.floor(p.x/CH)+a)+','+(Math.floor(p.z/CH)+b));if(!m)continue;
 for(const[ox,oz,hx,hz,r]of m.userData.obs){const ax=ox-hx,az=oz-hz,bx=ox+hx,bz=oz+hz,dx=bx-ax,dz=bz-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1))),qx=ax+dx*t,qz=az+dz*t;if(Math.hypot(x-qx,z-qz)<r+.3)hits.push({ax,az,bx,bz,r})}}return hits}
@@ -219,7 +219,7 @@ s.mesh.position.set(bx,top,bz);near.add(s.mesh)}}
 function begin(s){$('plan').hidden=true;$('hud').hidden=$('acts').hidden=false;$('minimap').hidden=false;initMinimap();$('run').hidden=PC;testSpeed=false;$('speed').textContent='10x speed: Off';$('speed').setAttribute('aria-pressed','false');setOrigin(s.lat,s.lon);p={...s,route:s.route.slice()};miniAt=null;updateMinimap();requestAnimationFrame(()=>minimap.invalidateSize());
 if(!ren){ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,PC?2:1.5));ren.autoClear=false;ren.domElement.className='game';document.body.prepend(ren.domElement);cam=new THREE.PerspectiveCamera(70,1,1,30000);controls();requestAnimationFrame(loop)}
 ren.domElement.hidden=false;ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();
-near=new THREE.Scene();far=new THREE.Scene();far.background=new THREE.Color(0xbfe0ee);near.fog=new THREE.Fog(0xbfe0ee,PC?160:110,PC?1200:950);far.fog=new THREE.Fog(0xbfe0ee,600,9000);
+near=new THREE.Scene();far=new THREE.Scene();far.background=new THREE.Color(0xbfe0ee);near.fog=new THREE.Fog(0xbfe0ee,PC?160:110,PC?1200:950);far.fog=new THREE.Fog(0xbfe0ee,1000,11000);
 for(const sc of[near,far]){sc.add(new THREE.HemisphereLight(0xcfe8ff,0x7f9150,.65));const l=new THREE.DirectionalLight(0xffe6a8,.7);l.position.set(1,.8,.4);sc.add(l)}
 spawn();
 thick=new THREE.InstancedMesh(shrubG,treeM,800);dirt=new THREE.InstancedMesh(dirtG,dirtM,200);for(const m of[thick,dirt]){m.count=0;m.frustumCulled=false;near.add(m)}patchAt=null;
