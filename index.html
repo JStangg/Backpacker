@@ -138,14 +138,14 @@ function chunk(i,j){const m=terrain(i*CH,j*CH,CH,32);if(!m)return null;
 const segs=[];for(const r of roads.values())for(let k=1;k<r.pts.length;k++){const[ax,az]=r.pts[k-1],[bx,bz]=r.pts[k];if(Math.max(ax,bx)>i*CH-9&&Math.min(ax,bx)<(i+1)*CH+9&&Math.max(az,bz)>j*CH-9&&Math.min(az,bz)<(j+1)*CH+9)segs.push([ax,az,bx,bz,r.drive?6:2])}
 const clear=(x,z,pad)=>!segs.some(q=>segDist(x,z,...q)<q[4]+pad);
 const o=new THREE.Object3D(),make=(g,mat,max)=>{const im=new THREE.InstancedMesh(g,mat,max);im.count=0;im.frustumCulled=false;m.add(im);return im},put=im=>{o.updateMatrix();im.setMatrixAt(im.count++,o.matrix)};
-const pines=make(pineG,treeM,324),leaves=make(leafG,treeM,324),logs=make(logG,logM,30),rocks=make(rockG,rockM,200),obs=m.userData.obs=[];
+const pines=make(pineG,treeM,324),leaves=make(leafG,treeM,324),logs=make(logG,logM,30),rocks=make(rockG,rockM,800),obs=m.userData.obs=[];
 for(let k=0;k<324;k++){const x=(i+((k%18)+hash(i*31+k,j))/18)*CH,z=(j+(Math.floor(k/18)+hash(j*29+k,i))/18)*CH,h=H(x,z),d=density(x,z,h);
 if(hash(k+i*3,j*7)>d*(.35+noise(x/35,z/35))||!clear(x,z,2))continue;const sc=.75+hash(k,i+j)*.6;o.position.set(x,h-.3,z);o.rotation.set(0,k,0);o.scale.setScalar(sc);
 put(noise(x/130+9,z/130)>.52?leaves:pines);obs.push([x,z,0,0,.55*sc])}
 for(let k=0;k<30;k++){const x=(i+hash(i*11+k,j+3))*CH,z=(j+hash(j*17+k,i+5))*CH,h=H(x,z);if(density(x,z,h)<hash(k,i*j)+.05||!clear(x,z,4))continue;
 const a=hash(k,j)*6.3,hx=Math.cos(a)*3.5,hz=-Math.sin(a)*3.5;o.position.set(x,h+.35,z);o.scale.setScalar(1);o.rotation.set(0,a,Math.atan2(H(x+hx,z+hz)-H(x-hx,z-hz),7),'YZX');put(logs);obs.push([x,z,hx,hz,.7])}
 for(let k=0;k<70;k++){const x=(i+hash(i*5+k,j*9))*CH,z=(j+hash(j*3+k,i*13))*CH,h=H(x,z);if(h<=0||brush(x,z,h)||!clear(x,z,2))continue;const r=.15+hash(k,i-j)**4*2.2;o.position.set(x,h+r*.2,z);o.rotation.set(k,k*2,0);o.scale.set(r,r*.7,r);put(rocks);if(r>.8)obs.push([x,z,0,0,r*.85])}
-for(let k=0;k<130;k++){const x=(i+hash(i*19+k,j*23))*CH,z=(j+hash(j*13+k,i*29))*CH,h=H(x,z);if(h===null||!scree(x,z,h)||!clear(x,z,1))continue;
+for(let k=0;k<700;k++){const x=(i+hash(i*19+k,j*23))*CH,z=(j+hash(j*13+k,i*29))*CH,h=H(x,z);if(h===null||!scree(x,z,h)||!clear(x,z,1))continue;
 const r=.1+hash(k+i,j-i)*.23;o.position.set(x,h+r*.65,z);o.rotation.set(hash(k,j)*6,hash(j,k)*6,hash(i,k)*.8);o.scale.set(r,r*(.65+hash(i,k)*.35),r*(.7+hash(j,k)*.3));put(rocks);obs.push([x,z,0,0,r*.8])}
 const shrubs=make(shrubG,farShrubM,576);
 for(let a=Math.ceil(i*CH/GAP);a<(i+1)*CH/GAP;a+=5)for(let b=Math.ceil(j*CH/GAP);b<(j+1)*CH/GAP;b+=5){const t=shrubAt(a,b,o);if(t>.045&&shrubs.count<576&&clear(o.position.x,o.position.z,1)){o.scale.multiplyScalar(1.4);put(shrubs)}}
