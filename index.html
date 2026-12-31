@@ -83,6 +83,7 @@ const bands=new THREE.DataTexture(new Uint8Array([140,200,255]),3,1,THREE.Lumina
 const toon=o=>new THREE.MeshToonMaterial(Object.assign({gradientMap:bands},o));
 const ground=toon({vertexColors:true}),rockM=toon({color:0x9a958c}),leafM=toon({color:0x5c9e39}),rockG=new THREE.IcosahedronGeometry(1,0),treeG=new THREE.ConeGeometry(2,7,8).translate(0,3.5,0);
 const waterM=new THREE.MeshBasicMaterial({color:0x3b9db8,transparent:true,opacity:.84,side:THREE.DoubleSide,depthWrite:false});
+const bridgeDeckM=new THREE.MeshBasicMaterial({color:0x77746d,side:THREE.DoubleSide}),bridgeRailM=new THREE.MeshBasicMaterial({color:0x554f43}),bridgeBeamG=new THREE.CylinderGeometry(.07,.07,1,6);
 function colour(x,z,h){const s=Math.hypot(H(x+4,z)-h,H(x,z+4)-h)/4||0,n=noise(x/90,z/90),snow=5000-Math.max(0,Math.abs(O.lat)-25)*90;
 return h<=0?0x3fb0d4:s>1.2?0x6e5c52:s>.85?0xa0907c:brush(x,z,h)?0x55702c:h+n*200>snow?0xf4f9ff:h+n*200>snow-800?(n>.5?0xc2b394:0xa0a58c):density(x,z,h)>.15?0x66803a:n>.55?0x7ab23c:0x8cc63f}
 function terrain(x0,z0,w,n){const g=new THREE.PlaneGeometry(w,w,n,n).rotateX(-Math.PI/2).translate(x0+w/2,0,z0+w/2),q=g.attributes.position,c=[];let ok=true;
@@ -155,11 +156,26 @@ if(c.wings)c.wings.forEach((w,i)=>w.rotation.z=(i?1:-1)*Math.sin(t*9+c.a)*.6)}}
 function waterRings(e){const raw=e.type==='way'?[{role:'outer',geometry:e.geometry}]: (e.members||[]).filter(m=>m.type==='way'&&m.geometry);
 return raw.map(m=>({role:m.role||'outer',pts:m.geometry.map(g=>local(g.lat,g.lon))})).filter(r=>r.pts.length>=4&&Math.hypot(r.pts[0][0]-r.pts[r.pts.length-1][0],r.pts[0][1]-r.pts[r.pts.length-1][1])<.1)}
 function containsPoint([x,z],ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const[a,b]=ring[i],[c,d]=ring[j];if((b>z)!==(d>z)&&x<(c-a)*(z-b)/(d-b)+a)inside=!inside}return inside}
+function inWater(w,x,z){return w.rings.some(r=>r.role!=='inner'&&containsPoint([x,z],r.pts)&&!w.rings.some(h=>h.role==='inner'&&containsPoint([x,z],h.pts)))}
+function crossingT(ax,az,bx,bz,cx,cz,dx,dz){const rx=bx-ax,rz=bz-az,sx=dx-cx,sz=dz-cz,den=rx*sz-rz*sx;if(Math.abs(den)<1e-8)return null;
+const t=((cx-ax)*sz-(cz-az)*sx)/den,u=((cx-ax)*rz-(cz-az)*rx)/den;return t>1e-6&&t<1-1e-6&&u>=-1e-6&&u<=1+1e-6?t:null}
+function bridgeForRoad(r,w){const group=new THREE.Group(),half=r.drive?3:.8,deckY=w.level+2.6;let made=false;
+const beam=(a,b)=>{const start=new THREE.Vector3(...a),delta=new THREE.Vector3(...b).sub(start),length=delta.length(),m=new THREE.Mesh(bridgeBeamG,bridgeRailM);m.position.copy(start).addScaledVector(delta,.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());m.scale.y=length;group.add(m)};
+for(let k=1;k<r.pts.length;k++){const[ax,az]=r.pts[k-1],[bx,bz]=r.pts[k],dx=bx-ax,dz=bz-az,len=Math.hypot(dx,dz);if(!len||Math.max(ax,bx)<w.minX||Math.min(ax,bx)>w.maxX||Math.max(az,bz)<w.minZ||Math.min(az,bz)>w.maxZ)continue;
+const cuts=[0,1];for(const ring of w.rings)for(let i=1;i<ring.pts.length;i++){const t=crossingT(ax,az,bx,bz,...ring.pts[i-1],...ring.pts[i]);if(t!==null)cuts.push(t)}
+cuts.sort((a,b)=>a-b);const unique=cuts.filter((t,i)=>!i||t-cuts[i-1]>1e-5);
+for(let i=1;i<unique.length;i++){let t0=unique[i-1],t1=unique[i];if(!inWater(w,ax+dx*(t0+t1)/2,az+dz*(t0+t1)/2))continue;
+const pad=Math.min(4/len,(t1-t0)*.2);t0=Math.max(0,t0-pad);t1=Math.min(1,t1+pad);if((t1-t0)*len<.5)continue;
+const x0=ax+dx*t0,z0=az+dz*t0,x1=ax+dx*t1,z1=az+dz*t1,nx=-dz/len*(half+.1),nz=dx/len*(half+.1),g=new THREE.BufferGeometry();
+g.setAttribute('position',new THREE.Float32BufferAttribute([x0+nx,deckY,z0+nz,x0-nx,deckY,z0-nz,x1+nx,deckY,z1+nz,x1-nx,deckY,z1-nz],3));g.setIndex([0,1,2,2,1,3]);g.computeVertexNormals();group.add(new THREE.Mesh(g,bridgeDeckM));
+for(const s of[-1,1]){const ox=nx/ (half+.1)*(half+.22)*s,oz=nz/(half+.1)*(half+.22)*s,a=[x0+ox,deckY+.85,z0+oz],b=[x1+ox,deckY+.85,z1+oz];beam(a,b);beam([a[0],deckY,z0+oz],a);beam([b[0],deckY,z1+oz],b)}
+made=true}}
+return made?group:null}
 async function features(){const at=[p.x,p.z];fetched=at;const[lat,lon]=geo(...at);
 try{const els=await osm(`(node[natural=peak](around:8000,${lat},${lon});way[highway](around:2500,${lat},${lon});way[natural=water](around:8000,${lat},${lon});way[waterway=riverbank](around:8000,${lat},${lon});way[landuse=reservoir](around:8000,${lat},${lon});relation[natural=water](around:8000,${lat},${lon});relation[waterway=riverbank](around:8000,${lat},${lon});relation[landuse=reservoir](around:8000,${lat},${lon}););out geom;`);
 for(const e of els){if(e.type==='node'){if(!peaks.has(e.id)){const[x,z]=local(e.lat,e.lon);peaks.set(e.id,{id:e.id,name:e.tags.name||'Unnamed summit',x,z,mesh:null})}}
-else if(e.tags.natural==='water'||e.tags.waterway==='riverbank'||e.tags.landuse==='reservoir'){if(!waters.has(e.id)){const rings=waterRings(e),outer=rings.filter(r=>r.role!=='inner'),pts=outer.flatMap(r=>r.pts);if(pts.length){const x=pts.reduce((s,q)=>s+q[0],0)/pts.length,z=pts.reduce((s,q)=>s+q[1],0)/pts.length;waters.set(e.id,{rings,x,z,mesh:null})}}}
-else if(!roads.has(e.id)){roads.set(e.id,{pts:e.geometry.map(g=>local(g.lat,g.lon)),drive:DRIVE.test(e.tags.highway),mesh:null})}}
+else if(e.tags.natural==='water'||e.tags.waterway==='riverbank'||e.tags.landuse==='reservoir'){if(!waters.has(e.id)){const rings=waterRings(e),outer=rings.filter(r=>r.role!=='inner'),pts=outer.flatMap(r=>r.pts);if(pts.length){const x=pts.reduce((s,q)=>s+q[0],0)/pts.length,z=pts.reduce((s,q)=>s+q[1],0)/pts.length,bounds=pts.reduce((b,q)=>[Math.min(b[0],q[0]),Math.max(b[1],q[0]),Math.min(b[2],q[1]),Math.max(b[3],q[1])],[Infinity,-Infinity,Infinity,-Infinity]);waters.set(e.id,{rings,x,z,minX:bounds[0],maxX:bounds[1],minZ:bounds[2],maxZ:bounds[3],mesh:null})}}}
+else if(!roads.has(e.id)){roads.set(e.id,{pts:e.geometry.map(g=>local(g.lat,g.lon)),drive:DRIVE.test(e.tags.highway),mesh:null,bridgeWaters:new Set()})}}
 chunks.forEach(drop);chunks.clear();n=0}
 catch(err){note='Map features didn’t load, retrying';setTimeout(()=>{if(fetched===at)fetched=null},15000)}}
 function place(){for(const r of roads.values()){if(r.mesh||!r.pts.some(q=>Math.hypot(q[0]-p.x,q[1]-p.z)<600))continue;
@@ -169,11 +185,12 @@ for(let k=0;k<n;k++){const e=[k/n,(k+1)/n].map(t=>[ax+(bx-ax)*t,az+(bz-az)*t]).f
 if(!ok)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();r.mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:r.drive?0x6d6a66:0xd8b577,side:THREE.DoubleSide}));near.add(r.mesh)}
 for(const w of waters.values()){if(w.mesh||Math.hypot(w.x-p.x,w.z-p.z)>5000)continue;const heights=[];let ready=true;
 for(const r of w.rings){if(r.role==='inner')continue;const step=Math.max(1,Math.floor(r.pts.length/12));for(let i=0;i<r.pts.length;i+=step){const h=H(...r.pts[i]);if(h===null){ready=false;break}heights.push(h)}if(!ready)break}if(!ready||!heights.length)continue;
-heights.sort((a,b)=>a-b);const group=new THREE.Group(),level=heights[heights.length>>1]+.5;
+heights.sort((a,b)=>a-b);const group=new THREE.Group(),level=heights[heights.length>>1]+.5;w.level=level;
 for(const r of w.rings){if(r.role==='inner')continue;const shape=new THREE.Shape();shape.moveTo(...r.pts[0]);for(let i=1;i<r.pts.length;i++)shape.lineTo(...r.pts[i]);shape.closePath();
 for(const hole of w.rings)if(hole.role==='inner'&&containsPoint(hole.pts[0],r.pts)){const path=new THREE.Path();path.moveTo(...hole.pts[0]);for(let i=1;i<hole.pts.length;i++)path.lineTo(...hole.pts[i]);path.closePath();shape.holes.push(path)}
 const g=new THREE.ShapeGeometry(shape);g.rotateX(Math.PI/2);group.add(new THREE.Mesh(g,waterM))}
 group.position.y=level;near.add(group);w.mesh=group}
+for(const[id,w]of waters)if(w.mesh)for(const r of roads.values())if(!r.bridgeWaters.has(id)){r.bridgeWaters.add(id);const bridge=bridgeForRoad(r,w);if(bridge)near.add(bridge)}
 for(const s of peaks.values()){if(s.mesh||Math.hypot(s.x-p.x,s.z-p.z)>700)continue;
 let top=H(s.x,s.z);if(top===null)continue;let bx=s.x,bz=s.z;for(let a=-40;a<=40;a+=8)for(let b=-40;b<=40;b+=8){const h=H(s.x+a,s.z+b);if(h>top){top=h;bx=s.x+a;bz=s.z+b}}
 s.x=bx;s.z=bz;s.mesh=new THREE.Group();let y=0;[1.1,.9,.75,.6,.45,.32].forEach((r,i)=>{const m=new THREE.Mesh(rockG,rockM);m.scale.set(r,r*.55,r);m.position.y=y+=r*.6;m.rotation.y=i*2;s.mesh.add(m)});s.mesh.position.set(bx,top,bz);near.add(s.mesh)}}
