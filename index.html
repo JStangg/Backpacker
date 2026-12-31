@@ -88,7 +88,7 @@ $('reset').onclick=()=>{start=null;route=[];est++;line.remove();mark.forEach(m=>
 const saved=read('pbw_save',null);
 if(saved){const b=document.createElement('button');b.textContent='Resume last hike';b.onclick=()=>begin(saved);$('q').parentNode.append(b)}
 // ---------- the 3D world ----------
-let ren,cam,near,far,man,legs,p=null,yaw=0,pitch=0,chunks,peaks,roads,waters,fetched,farAt,sprint=false,testSpeed=false,fall=null,note='',phase=0;
+let ren,cam,near,far,man,legs,p=null,yaw=0,pitch=0,chunks,peaks,roads,waters,fetched,farAt,sprint=false,testSpeed=false,fall=null,fallCam=0,note='',phase=0;
 let rockfalls=[],screeStepDistance=0;
 const bands=new THREE.DataTexture(new Uint8Array([140,200,255]),3,1,THREE.LuminanceFormat);bands.needsUpdate=true;
 const toon=o=>new THREE.MeshToonMaterial(Object.assign({gradientMap:bands,fog:false},o));
@@ -251,6 +251,10 @@ if(!ren){ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.mi
 ren.domElement.hidden=false;ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();
 near=new THREE.Scene();far=new THREE.Scene();far.background=new THREE.Color(0xbfe0ee);near.fog=null;far.fog=new THREE.Fog(0xbfe0ee,9000,23000);
 for(const sc of[near,far]){sc.add(new THREE.HemisphereLight(0xcfe8ff,0x7f9150,.65));const l=new THREE.DirectionalLight(0xffe6a8,.7);l.position.set(1,.8,.4);sc.add(l)}
+man=new THREE.Group();const shirt=toon({color:0x496b57}),pants=toon({color:0x343d3a}),skin=toon({color:0xc79568}),part=(g,m,x,y,z)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);man.add(o)};
+part(new THREE.BoxGeometry(.52,.7,.3),shirt,0,1.05,0);part(new THREE.SphereGeometry(.19,8,6),skin,0,1.57,0);
+for(const side of[-1,1]){part(new THREE.BoxGeometry(.18,.62,.2),pants,side*.14,.38,0);part(new THREE.BoxGeometry(.15,.58,.16),shirt,side*.35,1.05,0)}
+near.add(man);man.visible=false;fallCam=0;
 spawn();
 thick=new THREE.InstancedMesh(shrubG,treeM,800);dirt=new THREE.InstancedMesh(dirtG,dirtM,200);for(const m of[thick,dirt]){m.count=0;m.frustumCulled=false;near.add(m)}patchAt=null;
 chunks=new Map();peaks=new Map();roads=new Map();waters=new Map();fetched=farAt=null;fall=null;rockfalls=[];screeStepDistance=0;note='Loading terrain…';
@@ -312,7 +316,10 @@ if(scree(nx,nz,h)){screeStepDistance+=moved;let checks=0;while(screeStepDistance
 if(!fall&&slope(p.x,p.z)>1)fall={t:0,drop:0,vx:0,vz:0};
 updatePushableRocks(dt);updateRockfalls(dt);
 const Y=H(p.x,p.z),onScree=scree(p.x,p.z,Y);animate(dt,now/1000);patch();
-cam.position.set(p.x,Y+1.75+Math.sin(phase*1.5)*.05,p.z);cam.rotation.set(-pitch,yaw,0,'YXZ');
+fallCam+=((fall?1:0)-fallCam)*Math.min(1,dt*5);man.visible=fallCam>.01;const fallSpeed=fall?Math.hypot(fall.vx,fall.vz):0,followYaw=fall&&fallSpeed>.5?Math.atan2(-fall.vx,-fall.vz):yaw;
+if(man.visible){man.position.set(p.x,Y,p.z);man.rotation.set(0,followYaw,fall?Math.sin(fall.t*9)*.12:0)}
+cam.position.set(p.x+Math.sin(followYaw)*4.5*fallCam,Y+1.75+Math.sin(phase*1.5)*.05+1.4*fallCam,p.z+Math.cos(followYaw)*4.5*fallCam);cam.rotation.set(-pitch,yaw,0,'YXZ');
+if(fallCam>.001){const first=cam.quaternion.clone();cam.lookAt(p.x,Y+1.05,p.z);const follow=cam.quaternion.clone();cam.quaternion.copy(first.slerp(follow,fallCam))}
 here=[...peaks.values()].find(s=>s.mesh&&Math.hypot(s.x-p.x,s.z-p.z)<8)||null;$('sign').hidden=!here;
 let next='';if(p.route.length){const[tx,tz]=local(...p.route[0]),d=Math.hypot(tx-p.x,tz-p.z);if(d<25)p.route.shift();else{const a=Math.atan2(-(tx-p.x),-(tz-p.z))-yaw,i=(Math.round(a/(Math.PI/4))%8+8)%8;next=`\nNext point ${['↑','↖','←','↙','↓','↘','→','↗'][i]} ${Math.round(d)} m`}}
 $('hud').textContent=`Elevation ${Math.round(Y)} m${onScree?'\nScree':''}${next}${brush(p.x,p.z,Y)?'\nThick brush':''}${here?'\n'+here.name:''}${note?'\n'+note:''}`+(PC?'\n\nClick to look. WASD walk, Shift sprint, E summit log, Esc frees the mouse':'');
