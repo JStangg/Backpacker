@@ -89,14 +89,18 @@ const saved=read('pbw_save',null);
 if(saved){const b=document.createElement('button');b.textContent='Resume last hike';b.onclick=()=>begin(saved);$('q').parentNode.append(b)}
 // ---------- the 3D world ----------
 let ren,cam,near,far,man,legs,p=null,yaw=0,pitch=0,chunks,peaks,roads,waters,fetched,farAt,sprint=false,testSpeed=false,fall=null,note='',phase=0;
+let rockfalls=[],rockfallCooldown=0;
 const bands=new THREE.DataTexture(new Uint8Array([140,200,255]),3,1,THREE.LuminanceFormat);bands.needsUpdate=true;
 const toon=o=>new THREE.MeshToonMaterial(Object.assign({gradientMap:bands,fog:false},o));
 const ground=toon({vertexColors:true,fog:true}),rockM=toon({color:0x9a958c}),leafM=toon({color:0x5c9e39}),rockG=new THREE.IcosahedronGeometry(1,0),treeG=new THREE.ConeGeometry(2,7,8).translate(0,3.5,0);
+const screeRockM=new THREE.MeshToonMaterial({color:0x89857d,fog:false});
 const waterM=new THREE.MeshBasicMaterial({color:0x3b9db8,transparent:true,opacity:.84,side:THREE.DoubleSide,depthWrite:false,fog:false});
 const bridgeDeckM=new THREE.MeshBasicMaterial({color:0x77746d,side:THREE.DoubleSide,fog:false}),bridgeRailM=new THREE.MeshBasicMaterial({color:0x554f43,fog:false}),bridgeBeamG=new THREE.CylinderGeometry(.07,.07,1,6);
 const bookCoverM=new THREE.MeshToonMaterial({color:0x6b3928,fog:false}),bookPageM=new THREE.MeshToonMaterial({color:0xe9dfbd,fog:false});
+const slopeAt=(x,z)=>Math.hypot(H(x+3,z)-H(x-3,z),H(x,z+3)-H(x,z-3))/6;
+function scree(x,z,h,s=slopeAt(x,z)){const snow=5000-Math.max(0,Math.abs(O.lat)-25)*90;return h!==null&&h>0&&h<snow-150&&s>.38&&s<1.25&&noise(x/55+43,z/55-19)>.48&&!brush(x,z,h)}
 function colour(x,z,h){const s=Math.hypot(H(x+4,z)-h,H(x,z+4)-h)/4||0,n=noise(x/90,z/90),snow=5000-Math.max(0,Math.abs(O.lat)-25)*90;
-return h<=0?0x3fb0d4:s>1.2?0x6e5c52:s>.85?0xa0907c:brush(x,z,h)?0x55702c:h+n*200>snow?0xf4f9ff:h+n*200>snow-800?(n>.5?0xc2b394:0xa0a58c):density(x,z,h)>.15?0x66803a:n>.55?0x7ab23c:0x8cc63f}
+return h<=0?0x3fb0d4:s>1.2?0x6e5c52:scree(x,z,h,s)?0x958c7c:s>.85?0xa0907c:brush(x,z,h)?0x55702c:h+n*200>snow?0xf4f9ff:h+n*200>snow-800?(n>.5?0xc2b394:0xa0a58c):density(x,z,h)>.15?0x66803a:n>.55?0x7ab23c:0x8cc63f}
 function terrain(x0,z0,w,n){const g=new THREE.PlaneGeometry(w,w,n,n).rotateX(-Math.PI/2).translate(x0+w/2,0,z0+w/2),q=g.attributes.position,c=[];let ok=true;
 for(let i=0;i<q.count;i++){const x=q.getX(i),z=q.getZ(i),h=H(x,z);if(h===null){ok=false;continue}q.setY(i,h);const k=new THREE.Color(colour(x,z,h)).offsetHSL(0,0,(noise(x/17,z/17)-.5)*.1);c.push(k.r,k.g,k.b)}
 if(!ok){g.dispose();return null}g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));g.computeVertexNormals();return new THREE.Mesh(g,ground)}
@@ -134,13 +138,15 @@ function chunk(i,j){const m=terrain(i*CH,j*CH,CH,32);if(!m)return null;
 const segs=[];for(const r of roads.values())for(let k=1;k<r.pts.length;k++){const[ax,az]=r.pts[k-1],[bx,bz]=r.pts[k];if(Math.max(ax,bx)>i*CH-9&&Math.min(ax,bx)<(i+1)*CH+9&&Math.max(az,bz)>j*CH-9&&Math.min(az,bz)<(j+1)*CH+9)segs.push([ax,az,bx,bz,r.drive?6:2])}
 const clear=(x,z,pad)=>!segs.some(q=>segDist(x,z,...q)<q[4]+pad);
 const o=new THREE.Object3D(),make=(g,mat,max)=>{const im=new THREE.InstancedMesh(g,mat,max);im.count=0;im.frustumCulled=false;m.add(im);return im},put=im=>{o.updateMatrix();im.setMatrixAt(im.count++,o.matrix)};
-const pines=make(pineG,treeM,324),leaves=make(leafG,treeM,324),logs=make(logG,logM,30),rocks=make(rockG,rockM,70),obs=m.userData.obs=[];
+const pines=make(pineG,treeM,324),leaves=make(leafG,treeM,324),logs=make(logG,logM,30),rocks=make(rockG,rockM,200),obs=m.userData.obs=[];
 for(let k=0;k<324;k++){const x=(i+((k%18)+hash(i*31+k,j))/18)*CH,z=(j+(Math.floor(k/18)+hash(j*29+k,i))/18)*CH,h=H(x,z),d=density(x,z,h);
 if(hash(k+i*3,j*7)>d*(.35+noise(x/35,z/35))||!clear(x,z,2))continue;const sc=.75+hash(k,i+j)*.6;o.position.set(x,h-.3,z);o.rotation.set(0,k,0);o.scale.setScalar(sc);
 put(noise(x/130+9,z/130)>.52?leaves:pines);obs.push([x,z,0,0,.55*sc])}
 for(let k=0;k<30;k++){const x=(i+hash(i*11+k,j+3))*CH,z=(j+hash(j*17+k,i+5))*CH,h=H(x,z);if(density(x,z,h)<hash(k,i*j)+.05||!clear(x,z,4))continue;
 const a=hash(k,j)*6.3,hx=Math.cos(a)*3.5,hz=-Math.sin(a)*3.5;o.position.set(x,h+.35,z);o.scale.setScalar(1);o.rotation.set(0,a,Math.atan2(H(x+hx,z+hz)-H(x-hx,z-hz),7),'YZX');put(logs);obs.push([x,z,hx,hz,.7])}
 for(let k=0;k<70;k++){const x=(i+hash(i*5+k,j*9))*CH,z=(j+hash(j*3+k,i*13))*CH,h=H(x,z);if(h<=0||brush(x,z,h)||!clear(x,z,2))continue;const r=.15+hash(k,i-j)**4*2.2;o.position.set(x,h+r*.2,z);o.rotation.set(k,k*2,0);o.scale.set(r,r*.7,r);put(rocks);if(r>.8)obs.push([x,z,0,0,r*.85])}
+for(let k=0;k<130;k++){const x=(i+hash(i*19+k,j*23))*CH,z=(j+hash(j*13+k,i*29))*CH,h=H(x,z);if(h===null||!scree(x,z,h)||!clear(x,z,1))continue;
+const r=.1+hash(k+i,j-i)*.23;o.position.set(x,h+r*.65,z);o.rotation.set(hash(k,j)*6,hash(j,k)*6,hash(i,k)*.8);o.scale.set(r,r*(.65+hash(i,k)*.35),r*(.7+hash(j,k)*.3));put(rocks);obs.push([x,z,0,0,r*.8])}
 const shrubs=make(shrubG,farShrubM,576);
 for(let a=Math.ceil(i*CH/GAP);a<(i+1)*CH/GAP;a+=5)for(let b=Math.ceil(j*CH/GAP);b<(j+1)*CH/GAP;b+=5){const t=shrubAt(a,b,o);if(t>.045&&shrubs.count<576&&clear(o.position.x,o.position.z,1)){o.scale.multiplyScalar(1.4);put(shrubs)}}
 m.userData.trees=[pines,leaves,logs,shrubs];return m}
@@ -160,6 +166,19 @@ x+=rx*lo;z+=rz*lo;rx*=1-lo;rz*=1-lo;
 for(const h of hits){const ox=h.bx-h.ax,oz=h.bz-h.az,t=Math.max(0,Math.min(1,((x-h.ax)*ox+(z-h.az)*oz)/(ox*ox+oz*oz||1)));let nx=x-h.ax-ox*t,nz=z-h.az-oz*t,n=Math.hypot(nx,nz);if(n<1e-6){nx=-rz;nz=rx;n=Math.hypot(nx,nz)||1}nx/=n;nz/=n;const into=rx*nx+rz*nz;if(into<0){rx-=into*nx;rz-=into*nz}}
 }}
 return[x,z]}
+function startRockfall(x,z){const gx=(H(x+3,z)-H(x-3,z))/6,gz=(H(x,z+3)-H(x,z-3))/6,l=Math.hypot(gx,gz);if(l<.38)return;
+let count=0;for(let i=0,n=5+Math.floor(Math.random()*4);i<n;i++){const radius=.11+Math.random()*.21,along=3+Math.random()*9,side=(Math.random()-.5)*8,ux=gx/l,uz=gz/l,rx=x+ux*along-uz*side,rz=z+uz*along+ux*side,h=H(rx,rz);if(h===null||!scree(rx,rz,h))continue;
+const mesh=new THREE.Mesh(rockG,screeRockM);mesh.scale.set(radius,radius*(.65+Math.random()*.35),radius*(.7+Math.random()*.3));mesh.position.set(rx,h+radius*.65,rz);near.add(mesh);rockfalls.push({mesh,x:rx,z:rz,vx:-ux*(.5+Math.random()),vz:-uz*(.5+Math.random()),radius,distance:0,age:0});count++}
+if(count)note='Loose scree is rolling downhill!';return count>0}
+function updateRockfalls(dt){rockfallCooldown=Math.max(0,rockfallCooldown-dt);
+for(let i=rockfalls.length-1;i>=0;i--){const r=rockfalls[i],xp=H(r.x+3,r.z),xm=H(r.x-3,r.z),zp=H(r.x,r.z+3),zm=H(r.x,r.z-3);if(xp===null||xm===null||zp===null||zm===null)continue;const gx=(xp-xm)/6,gz=(zp-zm)/6,l=Math.hypot(gx,gz),steep=l>1e-6?l:0,friction=Math.exp(-.16*dt);
+if(steep>.25){const accel=9.8*(steep-.25)/Math.sqrt(1+steep*steep);r.vx-=gx/l*accel*dt;r.vz-=gz/l*accel*dt}
+r.vx*=friction;r.vz*=friction;const speed=Math.hypot(r.vx,r.vz);if(speed>28){r.vx*=28/speed;r.vz*=28/speed}
+const nx=r.x+r.vx*dt,nz=r.z+r.vz*dt,h=H(nx,nz);r.age+=dt;
+if(h===null||r.age>18||(steep<.28&&speed<.5)){near.remove(r.mesh);rockfalls.splice(i,1);continue}
+r.x=nx;r.z=nz;r.distance+=speed*dt;r.mesh.position.set(nx,h+r.radius*.65,nz);r.mesh.rotation.x+=r.vz*dt/r.radius;r.mesh.rotation.z-=r.vx*dt/r.radius;
+if(Math.hypot(nx-p.x,nz-p.z)<r.radius+.8){const py=H(p.x,p.z);if(!fall&&py!==null){p.x+=r.vx/(speed||1)*.8;p.z+=r.vz/(speed||1)*.8;fall={t:0,from:py,distance:25};note='A rolling rock knocked you off balance'}near.remove(r.mesh);rockfalls.splice(i,1)}
+}}
 // ---------- critters ----------
 let critters=[];
 const KINDS={deer:{n:4,s:1,v:1,flee:25,run:9,c:0x9a6b43},rabbit:{n:8,s:.3,v:.8,flee:9,run:7,c:0xb8a58a},squirrel:{n:10,s:.2,v:1.2,flee:7,run:6,c:0x8a4f2a},bird:{n:12,s:.2,v:6,flee:0,run:0,c:0x2c3550}};
@@ -223,7 +242,7 @@ near=new THREE.Scene();far=new THREE.Scene();far.background=new THREE.Color(0xbf
 for(const sc of[near,far]){sc.add(new THREE.HemisphereLight(0xcfe8ff,0x7f9150,.65));const l=new THREE.DirectionalLight(0xffe6a8,.7);l.position.set(1,.8,.4);sc.add(l)}
 spawn();
 thick=new THREE.InstancedMesh(shrubG,treeM,800);dirt=new THREE.InstancedMesh(dirtG,dirtM,200);for(const m of[thick,dirt]){m.count=0;m.frustumCulled=false;near.add(m)}patchAt=null;
-chunks=new Map();peaks=new Map();roads=new Map();waters=new Map();fetched=farAt=null;fall=null;note='Loading terrain…';
+chunks=new Map();peaks=new Map();roads=new Map();waters=new Map();fetched=farAt=null;fall=null;rockfalls=[];rockfallCooldown=0;note='Loading terrain…';
 if(p.route[0]){const[x,z]=local(...p.route[0]);yaw=Math.atan2(p.x-x,p.z-z)}}
 let stick=null,look=null;
 function controls(){const c=ren.domElement;
@@ -270,13 +289,14 @@ if(fall.t>.4&&slope(p.x,p.z)<=1){const d=fall.from-H(p.x,p.z);fall=null;if(d>100
 else if(stick||keys.size){const key=(a,b)=>keys.has(a)||keys.has(b)?1:0,fast=sprint||!!key('ShiftLeft','ShiftRight');
 const f=stick?-stick.dy:key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),s=stick?stick.dx:key('KeyD','ArrowRight')-key('KeyA','ArrowLeft');let vx=-Math.sin(yaw)*f+Math.cos(yaw)*s,vz=-Math.cos(yaw)*f-Math.sin(yaw)*s;const m=Math.hypot(vx,vz);
 if(m>.1){const step=(fast?5:3)*Math.min(1,m)*(testSpeed?10:1)*dt,[nx,nz]=slideMove(vx/m*step,vz/m*step),h=H(nx,nz),moved=Math.hypot(nx-p.x,nz-p.z);
-if(moved>.001&&h!==null&&(h<=y||slope(nx,nz)<=1)){p.x=nx;p.z=nz;phase+=moved*2.5;note='';}else note='Blocked, find a way around'}}
+if(moved>.001&&h!==null&&(h<=y||slope(nx,nz)<=1)){p.x=nx;p.z=nz;phase+=moved*2.5;note='';if(!fall&&rockfallCooldown===0&&scree(nx,nz,h)&&Math.random()<1-Math.exp(-moved*.004*slopeAt(nx,nz))&&startRockfall(nx,nz))rockfallCooldown=10}else note='Blocked, find a way around'}}
 if(!fall&&slope(p.x,p.z)>1)fall={t:0,from:y,distance:0};
-const Y=H(p.x,p.z);animate(dt,now/1000);patch();
+updateRockfalls(dt);
+const Y=H(p.x,p.z),onScree=scree(p.x,p.z,Y);animate(dt,now/1000);patch();
 cam.position.set(p.x,Y+1.75+Math.sin(phase*1.5)*.05,p.z);cam.rotation.set(-pitch,yaw,0,'YXZ');
 here=[...peaks.values()].find(s=>s.mesh&&Math.hypot(s.x-p.x,s.z-p.z)<8)||null;$('sign').hidden=!here;
 let next='';if(p.route.length){const[tx,tz]=local(...p.route[0]),d=Math.hypot(tx-p.x,tz-p.z);if(d<25)p.route.shift();else{const a=Math.atan2(-(tx-p.x),-(tz-p.z))-yaw,i=(Math.round(a/(Math.PI/4))%8+8)%8;next=`\nNext point ${['↑','↖','←','↙','↓','↘','→','↗'][i]} ${Math.round(d)} m`}}
-$('hud').textContent=`Elevation ${Math.round(Y)} m${next}${brush(p.x,p.z,Y)?'\nThick brush':''}${here?'\n'+here.name:''}${note?'\n'+note:''}`+(PC?'\n\nClick to look. WASD walk, Shift sprint, E summit log, Esc frees the mouse':'');
+$('hud').textContent=`Elevation ${Math.round(Y)} m${onScree?'\nScree':''}${next}${brush(p.x,p.z,Y)?'\nThick brush':''}${here?'\n'+here.name:''}${note?'\n'+note:''}`+(PC?'\n\nClick to look. WASD walk, Shift sprint, E summit log, Esc frees the mouse':'');
 ren.clear();cam.near=5;cam.updateProjectionMatrix();ren.render(far,cam);ren.clearDepth();cam.near=.2;cam.updateProjectionMatrix();ren.render(near,cam);
 if(now-savedAt>5000){savedAt=now;keep()}}
 </script></body></html>
