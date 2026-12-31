@@ -214,7 +214,6 @@ const load=(1+(p.water+p.food*.5)/30)*(fast?2.5:1),up=Math.max(0,h-y);p.en-=(ste
 p.en-=dt*.01;p.hyd-=dt*.02;
 if(p.en<=0||p.hyd<=0)return leave(p.hyd<=0?'You ran out of water and did not make it.':'You ran out of energy and did not make it.',true);
 const Y=H(p.x,p.z);animate(dt,now/1000);patch();
-const hidden=brush(p.x,p.z,Y),fog=near.fog,ease=Math.min(1,dt*4);fog.near+=((hidden?1.2:PC?160:110)-fog.near)*ease;fog.far+=((hidden?3.6:PC?640:520)-fog.far)*ease;fog.color.lerp(new THREE.Color(hidden?0x557a35:0xbfe0ee),ease);if(far.userData.m)far.userData.m.visible=!hidden;
 cam.position.set(p.x,Y+1.75+Math.sin(phase*1.5)*.05,p.z);cam.rotation.set(-pitch,yaw,0,'YXZ');
 here=[...peaks.values()].find(s=>s.mesh&&Math.hypot(s.x-p.x,s.z-p.z)<8)||null;$('sign').hidden=!here;
 let next='';if(p.route.length){const[tx,tz]=local(...p.route[0]),d=Math.hypot(tx-p.x,tz-p.z);if(d<25)p.route.shift();else{const a=Math.atan2(-(tx-p.x),-(tz-p.z))-yaw,i=(Math.round(a/(Math.PI/4))%8+8)%8;next=`\nNext point ${['↑','↖','←','↙','↓','↘','→','↗'][i]} ${Math.round(d)} m`}}
