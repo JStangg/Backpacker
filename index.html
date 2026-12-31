@@ -18,7 +18,7 @@ input[type=range]{width:100%;border:0}
 @media (min-width:900px){#plan{display:grid;grid-template:auto 1fr / 380px 1fr}#plan>.panel{max-height:none;grid-column:1}#map{grid-column:2;grid-row:1 / 3}#log>.panel{width:600px;margin:0 auto}}
 </style></head><body>
 <div id="hud" hidden></div>
-<div id="acts" hidden><button id="sign">Summit log</button><button id="drink">Drink</button><button id="eat">Eat</button><button id="run">Sprint</button><button id="speed" aria-pressed="false">10x speed: Off</button><button id="exit">Save and exit</button></div>
+<div id="acts" hidden><button id="sign">Summit log</button><button id="run">Sprint</button><button id="speed" aria-pressed="false">10x speed: Off</button><button id="exit">Save and exit</button></div>
 <div id="plan" class="sheet"><div class="panel"><b>Peak Baggers</b><br><input id="q" placeholder="Search a place" style="width:65%"> <button id="go">Find</button></div><div id="map"></div><div class="panel" id="info"></div></div>
 <div id="log" class="sheet" hidden><div class="panel" style="max-height:100%"><h2 id="ln"></h2><div id="entries"></div><input id="who" placeholder="Your name" style="width:100%"><textarea id="note" placeholder="Note" style="width:100%"></textarea><button id="ink">Sign the log</button> <button id="close">Close</button></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -68,11 +68,9 @@ async function redraw(){const run=++est,pts=[start,...route];if(line)line.remove
 let dist=0,gain=0,prev=null;
 for(let i=1;i<pts.length;i++){const a=local(...pts[i-1]),b=local(...pts[i]),len=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.min(200,Math.ceil(len/50));dist+=len;
 for(let k=0;k<=n;k++){const x=a[0]+(b[0]-a[0])*k/n,z=a[1]+(b[1]-a[1])*k/n;await tile(Math.floor((O.x+x/O.m)/256),Math.floor((O.y+z/O.m)/256)).p;const h=elev(x,z);if(h!==null&&prev!==null&&h>prev)gain+=h-prev;prev=h}}
-if(run!==est)return;const water=Math.ceil(Math.max(1,(dist*.025+gain*.1-80)/60)*2)/2,food=Math.ceil(Math.max(1,(dist*.012+gain*.08-60)/35));
-const w=$('w')?$('w').value:2,f=$('f')?$('f').value:2;
-$('info').innerHTML=`<b>${(dist/1000).toFixed(1)} km, ${Math.round(gain)} m of climb</b> one way. Suggested: ${water} L water, ${food} meals, plus more for the way back.<br>Tap the map or a summit to add route points.<br>Water <span id="wv"></span><input id="w" type="range" min="1" max="10" step=".5" value="${w}">Food <span id="fv"></span><input id="f" type="range" min="1" max="15" value="${f}"><button id="set">Set out</button> <button id="undo">Undo point</button> <button id="reset">New road</button>`;
-const show=()=>{$('wv').textContent=$('w').value+' L';$('fv').textContent=$('f').value+' meals'};$('w').oninput=$('f').oninput=show;show();
-$('set').onclick=()=>begin({lat:start[0],lon:start[1],x:0,z:0,route,water:+$('w').value,food:+$('f').value,hyd:100,en:100});
+if(run!==est)return;
+$('info').innerHTML=`<b>${(dist/1000).toFixed(1)} km, ${Math.round(gain)} m of climb</b> one way.<br>Tap the map or a summit to add route points.<br><button id="set">Set out</button> <button id="undo">Undo point</button> <button id="reset">New road</button>`;
+$('set').onclick=()=>begin({lat:start[0],lon:start[1],x:0,z:0,route});
 $('undo').onclick=()=>{route.pop();redraw()};
 $('reset').onclick=()=>{start=null;route=[];est++;line.remove();mark.forEach(m=>m.remove());mark=[];say('Tap a road to choose where you park.')}}
 const saved=read('pbw_save',null);
@@ -212,13 +210,11 @@ c.onpointerup=c.onpointercancel=e=>{if(stick&&e.pointerId===stick.id)stick=null;
 document.addEventListener('mousemove',e=>{if(!ren||document.pointerLockElement!==ren.domElement)return;yaw-=e.movementX*.0025;pitch=Math.max(-1.4,Math.min(1.4,pitch+e.movementY*.0025))});
 addEventListener('keydown',e=>{if(!p)return;if(e.code==='Escape'){$('log').hidden=true;return}if(!$('log').hidden||/INPUT|TEXTAREA/.test(e.target.tagName))return;
 if(/^Arrow|Space/.test(e.code))e.preventDefault();keys.add(e.code);if(e.repeat)return;
-if(e.code==='KeyQ')$('drink').click();if(e.code==='KeyF')$('eat').click();if(e.code==='KeyE'&&here){e.preventDefault();$('sign').click()}});
+if(e.code==='KeyE'&&here){e.preventDefault();$('sign').click()}});
 addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());
 addEventListener('resize',()=>{if(!ren)return;ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
 $('run').onpointerdown=()=>sprint=true;$('run').onpointerup=$('run').onpointercancel=$('run').onpointerleave=()=>sprint=false;
 $('speed').onclick=()=>{testSpeed=!testSpeed;$('speed').textContent='10x speed: '+(testSpeed?'On':'Off');$('speed').setAttribute('aria-pressed',String(testSpeed))};
-$('drink').onclick=()=>{if(p.water>=.5){p.water-=.5;p.hyd=Math.min(100,p.hyd+30)}};
-$('eat').onclick=()=>{if(p.food>=1){p.food--;p.en=Math.min(100,p.en+35)}};
 const keep=()=>{if(p)write('pbw_save',p)};addEventListener('pagehide',keep);
 function leave(msg,dead){keys.clear();document.exitPointerLock&&document.exitPointerLock();if(dead)write('pbw_save',null);else keep();p=null;ren.domElement.hidden=true;$('hud').hidden=$('acts').hidden=true;$('plan').hidden=false;map.invalidateSize();say(msg)}
 $('exit').onclick=()=>leave('Hike saved. Reload the page to resume it.');
@@ -235,19 +231,16 @@ const y=H(p.x,p.z);if(y===null){$('hud').textContent='Loading terrain…';return
 if(note==='Loading terrain…')note='';
 const slope=(x,z)=>Math.hypot(H(x+3,z)-H(x-3,z),H(x,z+3)-H(x,z-3))/6;
 if(fall){const gx=H(p.x+3,p.z)-H(p.x-3,p.z),gz=H(p.x,p.z+3)-H(p.x,p.z-3),l=Math.hypot(gx,gz)||1;p.x-=gx/l*16*dt;p.z-=gz/l*16*dt;fall.t+=dt;
-if(fall.t>.4&&slope(p.x,p.z)<1||fall.t>8){const d=fall.from-H(p.x,p.z);fall=null;if(d>100)return leave(`You fell ${Math.round(d)} m and did not survive.`,true);p.en-=d*.4;note='You fell '+Math.round(d)+' m'}}
+if(fall.t>.4&&slope(p.x,p.z)<1||fall.t>8){const d=fall.from-H(p.x,p.z);fall=null;if(d>100)return leave(`You fell ${Math.round(d)} m and did not survive.`,true);note='You fell '+Math.round(d)+' m'}}
 else if(stick||keys.size){const key=(a,b)=>keys.has(a)||keys.has(b)?1:0,fast=sprint||!!key('ShiftLeft','ShiftRight');
 const f=stick?-stick.dy:key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),s=stick?stick.dx:key('KeyD','ArrowRight')-key('KeyA','ArrowLeft');let vx=-Math.sin(yaw)*f+Math.cos(yaw)*s,vz=-Math.cos(yaw)*f-Math.sin(yaw)*s;const m=Math.hypot(vx,vz);
 if(m>.1){const step=(fast?5:3)*Math.min(1,m)*(testSpeed?10:1)*dt,nx=p.x+vx/m*step,nz=p.z+vz/m*step,h=H(nx,nz);
-if(h!==null&&(h<=y||slope(nx,nz)<=1.2)&&!blocked(nx,nz)){p.x=nx;p.z=nz;phase+=step*2.5;
-const load=(1+(p.water+p.food*.5)/30)*(fast?2.5:1),up=Math.max(0,h-y);p.en-=(step*.012+up*.08)*load;p.hyd-=(step*.025+up*.1)*load;note='';if(slope(nx,nz)>1.2)fall={t:0,from:y}}else note='Blocked, find a way around'}}
-p.en-=dt*.01;p.hyd-=dt*.02;
-if(p.en<=0||p.hyd<=0)return leave(p.hyd<=0?'You ran out of water and did not make it.':'You ran out of energy and did not make it.',true);
+if(h!==null&&(h<=y||slope(nx,nz)<=1.2)&&!blocked(nx,nz)){p.x=nx;p.z=nz;phase+=step*2.5;note='';if(slope(nx,nz)>1.2)fall={t:0,from:y}}else note='Blocked, find a way around'}}
 const Y=H(p.x,p.z);animate(dt,now/1000);patch();
 cam.position.set(p.x,Y+1.75+Math.sin(phase*1.5)*.05,p.z);cam.rotation.set(-pitch,yaw,0,'YXZ');
 here=[...peaks.values()].find(s=>s.mesh&&Math.hypot(s.x-p.x,s.z-p.z)<8)||null;$('sign').hidden=!here;
 let next='';if(p.route.length){const[tx,tz]=local(...p.route[0]),d=Math.hypot(tx-p.x,tz-p.z);if(d<25)p.route.shift();else{const a=Math.atan2(-(tx-p.x),-(tz-p.z))-yaw,i=(Math.round(a/(Math.PI/4))%8+8)%8;next=`\nNext point ${['↑','↖','←','↙','↓','↘','→','↗'][i]} ${Math.round(d)} m`}}
-$('hud').textContent=`Energy ${Math.ceil(p.en)}   Hydration ${Math.ceil(p.hyd)}\nWater ${p.water} L   Food ${p.food}\nElevation ${Math.round(Y)} m${next}${brush(p.x,p.z,Y)?'\nThick brush':''}${here?'\n'+here.name:''}${note?'\n'+note:''}`+(PC?'\n\nClick to look. WASD walk, Shift sprint, Q drink, F eat, E summit log, Esc frees the mouse':'');
+$('hud').textContent=`Elevation ${Math.round(Y)} m${next}${brush(p.x,p.z,Y)?'\nThick brush':''}${here?'\n'+here.name:''}${note?'\n'+note:''}`+(PC?'\n\nClick to look. WASD walk, Shift sprint, E summit log, Esc frees the mouse':'');
 ren.clear();cam.near=5;cam.updateProjectionMatrix();ren.render(far,cam);ren.clearDepth();cam.near=.2;cam.updateProjectionMatrix();ren.render(near,cam);
 if(now-savedAt>5000){savedAt=now;keep()}}
 </script></body></html>
