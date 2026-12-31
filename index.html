@@ -15,12 +15,16 @@ button,input,textarea{font:inherit;padding:10px;border:2px solid var(--fg);borde
 input[type=range]{width:100%;border:0}
 #hud{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 8px);font-weight:700;text-shadow:0 0 4px #fff;pointer-events:none;white-space:pre-line}
 #acts{position:fixed;right:12px;bottom:calc(env(safe-area-inset-bottom) + 16px);display:flex;flex-direction:column;gap:8px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#logbook{display:flex;flex-direction:column;gap:10px}
+#logpage{min-height:110px;padding:12px;background:#fffdf2;border:1px solid #a99b72;border-radius:6px;white-space:pre-wrap}
+#drawing{display:block;width:100%;height:auto;aspect-ratio:2.5;border:1px solid #777;background:#fff;touch-action:none}
+#pageDrawing{max-width:100%;max-height:180px}
 @media (min-width:900px){#plan{display:grid;grid-template:auto 1fr / 380px 1fr}#plan>.panel{max-height:none;grid-column:1}#map{grid-column:2;grid-row:1 / 3}#log>.panel{width:600px;margin:0 auto}}
 </style></head><body>
 <div id="hud" hidden></div>
 <div id="acts" hidden><button id="sign">Summit log</button><button id="run">Sprint</button><button id="speed" aria-pressed="false">10x speed: Off</button><button id="exit">Save and exit</button></div>
 <div id="plan" class="sheet"><div class="panel"><b>Peak Baggers</b><br><input id="q" placeholder="Search a place" style="width:65%"> <button id="go">Find</button></div><div id="map"></div><div class="panel" id="info"></div></div>
-<div id="log" class="sheet" hidden><div class="panel" style="max-height:100%"><h2 id="ln"></h2><div id="entries"></div><input id="who" placeholder="Your name" style="width:100%"><textarea id="note" placeholder="Note" style="width:100%"></textarea><button id="ink">Sign the log</button> <button id="close">Close</button></div></div>
+<div id="log" class="sheet" hidden><div class="panel" style="max-height:100%"><h2 id="ln"></h2><div id="logbook"><div><button id="prevPage">Previous</button> <button id="nextPage">Next</button> <span id="pageNumber"></span></div><article id="logpage"></article><img id="pageDrawing" hidden><input id="who" placeholder="Your name" style="width:100%"><textarea id="note" placeholder="Note" style="width:100%"></textarea><label for="drawing">Draw on your page</label><canvas id="drawing" width="600" height="240"></canvas><button id="ink">Sign this page</button><button id="close">Close</button></div></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -84,6 +88,7 @@ const toon=o=>new THREE.MeshToonMaterial(Object.assign({gradientMap:bands},o));
 const ground=toon({vertexColors:true}),rockM=toon({color:0x9a958c}),leafM=toon({color:0x5c9e39}),rockG=new THREE.IcosahedronGeometry(1,0),treeG=new THREE.ConeGeometry(2,7,8).translate(0,3.5,0);
 const waterM=new THREE.MeshBasicMaterial({color:0x3b9db8,transparent:true,opacity:.84,side:THREE.DoubleSide,depthWrite:false});
 const bridgeDeckM=new THREE.MeshBasicMaterial({color:0x77746d,side:THREE.DoubleSide}),bridgeRailM=new THREE.MeshBasicMaterial({color:0x554f43}),bridgeBeamG=new THREE.CylinderGeometry(.07,.07,1,6);
+const bookCoverM=new THREE.MeshToonMaterial({color:0x6b3928}),bookPageM=new THREE.MeshToonMaterial({color:0xe9dfbd});
 function colour(x,z,h){const s=Math.hypot(H(x+4,z)-h,H(x,z+4)-h)/4||0,n=noise(x/90,z/90),snow=5000-Math.max(0,Math.abs(O.lat)-25)*90;
 return h<=0?0x3fb0d4:s>1.2?0x6e5c52:s>.85?0xa0907c:brush(x,z,h)?0x55702c:h+n*200>snow?0xf4f9ff:h+n*200>snow-800?(n>.5?0xc2b394:0xa0a58c):density(x,z,h)>.15?0x66803a:n>.55?0x7ab23c:0x8cc63f}
 function terrain(x0,z0,w,n){const g=new THREE.PlaneGeometry(w,w,n,n).rotateX(-Math.PI/2).translate(x0+w/2,0,z0+w/2),q=g.attributes.position,c=[];let ok=true;
@@ -202,7 +207,9 @@ group.position.y=level;near.add(group);w.mesh=group}
 for(const[id,w]of waters)if(w.mesh)for(const r of roads.values())if(!r.bridgeWaters.has(id)){r.bridgeWaters.add(id);const bridge=bridgeForRoad(r,w);if(bridge)near.add(bridge)}
 for(const s of peaks.values()){if(s.mesh||Math.hypot(s.x-p.x,s.z-p.z)>700)continue;
 let top=H(s.x,s.z);if(top===null)continue;let bx=s.x,bz=s.z;for(let a=-40;a<=40;a+=8)for(let b=-40;b<=40;b+=8){const h=H(s.x+a,s.z+b);if(h>top){top=h;bx=s.x+a;bz=s.z+b}}
-s.x=bx;s.z=bz;s.mesh=new THREE.Group();let y=0;[1.1,.9,.75,.6,.45,.32].forEach((r,i)=>{const m=new THREE.Mesh(rockG,rockM);m.scale.set(r,r*.55,r);m.position.y=y+=r*.6;m.rotation.y=i*2;s.mesh.add(m)});s.mesh.position.set(bx,top,bz);near.add(s.mesh)}}
+s.x=bx;s.z=bz;s.mesh=new THREE.Group();let y=0;[2.1,1.85,1.6,1.35,1.1,.9,.7,.5].forEach((r,i)=>{const m=new THREE.Mesh(rockG,rockM);m.scale.set(r,r*.5,r*.85);m.position.y=y+=r*.42;m.rotation.y=i*2;s.mesh.add(m)});
+const book=new THREE.Group(),cover=new THREE.Mesh(new THREE.BoxGeometry(1,.14,.72),bookCoverM),pages=new THREE.Mesh(new THREE.BoxGeometry(.86,.08,.62),bookPageM);pages.position.y=.09;book.add(cover,pages);book.position.set(1.55,2.15,0);book.rotation.z=-.12;s.mesh.add(book);
+s.mesh.position.set(bx,top,bz);near.add(s.mesh)}}
 function begin(s){$('plan').hidden=true;$('hud').hidden=$('acts').hidden=false;$('run').hidden=PC;testSpeed=false;$('speed').textContent='10x speed: Off';$('speed').setAttribute('aria-pressed','false');setOrigin(s.lat,s.lon);p={...s,route:s.route.slice()};
 if(!ren){ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,PC?2:1.5));ren.autoClear=false;ren.domElement.className='game';document.body.prepend(ren.domElement);cam=new THREE.PerspectiveCamera(70,1,1,30000);controls();requestAnimationFrame(loop)}
 ren.domElement.hidden=false;ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();
@@ -229,11 +236,21 @@ $('speed').onclick=()=>{testSpeed=!testSpeed;$('speed').textContent='10x speed: 
 const keep=()=>{if(p)write('pbw_save',p)};addEventListener('pagehide',keep);
 function leave(msg,dead){keys.clear();document.exitPointerLock&&document.exitPointerLock();if(dead)write('pbw_save',null);else keep();p=null;ren.domElement.hidden=true;$('hud').hidden=$('acts').hidden=true;$('plan').hidden=false;map.invalidateSize();say(msg)}
 $('exit').onclick=()=>leave('Hike saved. Reload the page to resume it.');
-let here=null;
-const entries=()=>{const l=read('pbw_logs',{})[here.id]||[];$('entries').innerHTML=l.map(e=>`<p><b>${esc(e.who)}</b>, ${esc(e.on)}<br>${esc(e.note)}</p>`).join('')||'<p>No signatures yet.</p>'};
-$('sign').onclick=()=>{$('ln').textContent=here.name+', '+Math.round(H(here.x,here.z))+' m';$('who').value=read('pbw_name','');$('note').value='';entries();$('log').hidden=false;stick=null;sprint=false;keys.clear();document.exitPointerLock&&document.exitPointerLock()};
+let here=null,logPage=0,drawing=false,hasDrawing=false;
+const drawCtx=$('drawing').getContext('2d');
+function entries(){const all=read('pbw_logs',{})[here.id]||[],pages=all.map((e,i)=>({...e,order:Number.isInteger(e.order)?e.order:i})).sort((a,b)=>a.order-b.order);
+logPage=Math.max(0,Math.min(logPage,pages.length-1));const e=pages[logPage];$('pageNumber').textContent=e?`Page ${logPage+1} of ${pages.length}${logPage===0?' · First ascent':''}`:'Page 1 · First ascent';
+$('logpage').textContent=e?`${e.who} · ${e.on}\n\n${e.note||''}`:'This book is empty. The first signature will be recorded as the first ascent.';
+$('pageDrawing').hidden=!e||!e.drawing;if(e&&e.drawing)$('pageDrawing').src=e.drawing;
+$('prevPage').disabled=logPage===0;$('nextPage').disabled=logPage>=pages.length-1}
+$('sign').onclick=()=>{$('ln').textContent=here.name+', '+Math.round(H(here.x,here.z))+' m';$('who').value=read('pbw_name','');$('note').value='';logPage=(read('pbw_logs',{})[here.id]||[]).length;drawCtx.clearRect(0,0,$('drawing').width,$('drawing').height);hasDrawing=false;entries();$('log').hidden=false;stick=null;sprint=false;keys.clear();document.exitPointerLock&&document.exitPointerLock()};
+$('prevPage').onclick=()=>{logPage--;entries()};
+$('nextPage').onclick=()=>{logPage++;entries()};
+$('drawing').onpointerdown=e=>{drawing=true;hasDrawing=true;$('drawing').setPointerCapture(e.pointerId);const r=$('drawing').getBoundingClientRect();drawCtx.beginPath();drawCtx.moveTo((e.clientX-r.left)*$('drawing').width/r.width,(e.clientY-r.top)*$('drawing').height/r.height);e.preventDefault()};
+$('drawing').onpointermove=e=>{if(!drawing)return;const r=$('drawing').getBoundingClientRect();drawCtx.lineWidth=4;drawCtx.lineCap='round';drawCtx.strokeStyle='#1c2b24';drawCtx.lineTo((e.clientX-r.left)*$('drawing').width/r.width,(e.clientY-r.top)*$('drawing').height/r.height);drawCtx.stroke()};
+$('drawing').onpointerup=$('drawing').onpointercancel=()=>{drawing=false};
 $('close').onclick=()=>$('log').hidden=true;
-$('ink').onclick=()=>{const who=$('who').value.trim();if(!who)return;const all=read('pbw_logs',{});(all[here.id]=all[here.id]||[]).push({who,note:$('note').value.trim(),on:new Date().toLocaleDateString()});write('pbw_logs',all);write('pbw_name',who);$('note').value='';entries()};
+$('ink').onclick=()=>{const who=$('who').value.trim();if(!who)return;const all=read('pbw_logs',{}),pages=all[here.id]=all[here.id]||[];pages.push({who,note:$('note').value.trim(),on:new Date().toLocaleDateString(),order:pages.length,drawing:hasDrawing?$('drawing').toDataURL() :null});write('pbw_logs',all);write('pbw_name',who);$('note').value='';logPage=pages.length-1;drawCtx.clearRect(0,0,$('drawing').width,$('drawing').height);hasDrawing=false;entries()};
 let last=0,n=0,savedAt=0;
 function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;if(!p||!$('log').hidden)return;
 if(++n%4===0){stream(n<60?20:1);place()}
