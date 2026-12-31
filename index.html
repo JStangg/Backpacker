@@ -318,8 +318,8 @@ if(scree(nx,nz,h)){screeStepDistance+=moved;let checks=0;while(screeStepDistance
 if(!fall&&slope(p.x,p.z)>1)fall={t:0,drop:0,travel:0,kind:'slope',vx:0,vz:0};
 updatePushableRocks(dt);if(updateRockfalls(dt))return;
 const Y=H(p.x,p.z),onScree=scree(p.x,p.z,Y);animate(dt,now/1000);patch();
-fallCam+=((fall?1:0)-fallCam)*Math.min(1,dt*5);man.visible=fallCam>.01;const fallSpeed=fall?Math.hypot(fall.vx,fall.vz):0,followYaw=fall&&fallSpeed>.5?Math.atan2(-fall.vx,-fall.vz):yaw;
-if(man.visible){man.position.set(p.x,Y,p.z);man.rotation.set(0,followYaw,fall?Math.sin(fall.t*9)*.12:0)}
+const distantFall=fall?.kind==='slope'&&fall.drop>=5;fallCam+=((distantFall?1:0)-fallCam)*Math.min(1,dt*5);man.visible=fallCam>.01;const fallSpeed=fall?Math.hypot(fall.vx,fall.vz):0,followYaw=distantFall&&fallSpeed>.5?Math.atan2(-fall.vx,-fall.vz):yaw;
+if(man.visible){man.position.set(p.x,Y,p.z);man.rotation.set(0,followYaw,distantFall?Math.sin(fall.t*9)*.12:0)}
 cam.position.set(p.x+Math.sin(followYaw)*4.5*fallCam,Y+1.75+Math.sin(phase*1.5)*.05+1.4*fallCam,p.z+Math.cos(followYaw)*4.5*fallCam);cam.rotation.set(-pitch,yaw,0,'YXZ');
 if(fallCam>.001){const first=cam.quaternion.clone();cam.lookAt(p.x,Y+1.05,p.z);const follow=cam.quaternion.clone();cam.quaternion.copy(first.slerp(follow,fallCam))}
 here=[...peaks.values()].find(s=>s.mesh&&Math.hypot(s.x-p.x,s.z-p.z)<8)||null;$('sign').hidden=!here;
