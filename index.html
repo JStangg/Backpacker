@@ -168,8 +168,8 @@ for(const h of hits){const ox=h.bx-h.ax,oz=h.bz-h.az,t=Math.max(0,Math.min(1,((x
 }}
 return[x,z]}
 function startRockfall(x,z,foot){const gx=(H(x+3,z)-H(x-3,z))/6,gz=(H(x,z+3)-H(x,z-3))/6,l=Math.hypot(gx,gz);if(l<.38)return;
-const ux=gx/l,uz=gz/l,spots=[];for(let along=1;along<=10;along+=1)for(let side=-2;side<=2;side+=2){const rx=x-ux*along-uz*side,rz=z-uz*along+ux*side,h=H(rx,rz);if(h!==null&&h<foot-.2&&h>foot-4&&scree(rx,rz,h))spots.push([rx,rz,h])}
-if(!spots.length)return;let count=0;for(let i=0,n=Math.min(1+Math.floor(Math.random()*3),Math.max(0,240-rockfalls.length));i<n;i++){const[rX,rZ,h]=spots[Math.floor(Math.random()*spots.length)],radius=.11+Math.random()*.21,rx=rX+(Math.random()-.5)*.8,rz=rZ+(Math.random()-.5)*.8,rh=H(rx,rz);if(rh===null||rh>=foot-.1||rh<foot-4.5||!scree(rx,rz,rh))continue;
+const ux=gx/l,uz=gz/l,spots=[];for(let along=6;along<=24;along+=2)for(let side=-4;side<=4;side+=2){const rx=x-ux*along-uz*side,rz=z-uz*along+ux*side,h=H(rx,rz);if(h!==null&&h<foot-2&&h>foot-14&&scree(rx,rz,h))spots.push([rx,rz,h])}
+if(!spots.length)return;let count=0;for(let i=0,n=Math.min(1+Math.floor(Math.random()*3),Math.max(0,240-rockfalls.length));i<n;i++){const[rX,rZ,h]=spots[Math.floor(Math.random()*spots.length)],radius=.11+Math.random()*.21,rx=rX+(Math.random()-.5)*.8,rz=rZ+(Math.random()-.5)*.8,rh=H(rx,rz);if(rh===null||rh>=foot-1.8||rh<foot-14.5||!scree(rx,rz,rh))continue;
 const mesh=new THREE.Mesh(rockG,screeRockM);mesh.scale.set(radius,radius*(.65+Math.random()*.35),radius*(.7+Math.random()*.3));mesh.position.set(rx,rh+radius*.65,rz);near.add(mesh);rockfalls.push({mesh,x:rx,z:rz,vx:-ux*(.5+Math.random()),vz:-uz*(.5+Math.random()),radius,distance:0,age:0});count++}
 if(count)note='Loose scree is rolling downhill!';return count>0}
 function pushBigRocks(dx,dz,dt,px,pz){const distance=Math.hypot(dx,dz);if(distance<1e-5)return;const ux=dx/distance,uz=dz/distance;
